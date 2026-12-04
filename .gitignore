@@ -20,6 +20,10 @@ signing.properties
 
 # Documentation and presentation assets (not used by Android builds)
 *.md
+# 版本与代理规则文档需要随仓库分发
+!VERSIONING.md
+!CLAUDE.md
+!AGENTS.md
 /LOCAL_BUILD_ENVIRONMENT.md
 /docs/
 /resources/
