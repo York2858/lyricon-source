@@ -459,6 +459,15 @@ object LyricControlPopup : ActivePlayerListener, NotificationCoverHelper.OnCover
         }
     }
 
+    private data class PanelArtwork(
+        val coverKey: String,
+        val bitmap: android.graphics.Bitmap?,
+        val palette: MediaPanelPalette,
+        val preferences: Map<String, *>,
+        val customVersion: String,
+        val customBackground: android.graphics.Bitmap?
+    )
+
     /** 从当前活跃播放器的封面缓存加载图片，并刷新面板封面与背景取色。 */
     private fun refreshCover() {
         val target = panel ?: return
@@ -483,13 +492,16 @@ object LyricControlPopup : ActivePlayerListener, NotificationCoverHelper.OnCover
                             android.graphics.BitmapFactory.decodeStream(it)
                         }
                     }.getOrNull()
-                    Triple(cover to bitmap, preferences, version to custom)
+                    PanelArtwork(cover.key, bitmap, MediaPanelPalette.from(bitmap), preferences, version, custom)
                 }
                 if (panel !== target || surfaceIdentity != identity) return@launch
-                val (cover, bitmap) = result.first
-                if (cover.key != knownKey || bitmap != null) { target.setCover(bitmap); surfaceCoverKey = cover.key }
-                customVersion = result.third.first; customBackground = result.third.second
-                target.setAppearance(result.second, customBackground)
+                if (result.coverKey != knownKey || result.bitmap != null) {
+                    target.setCover(result.bitmap, result.palette)
+                    surfaceCoverKey = result.coverKey
+                }
+                customVersion = result.customVersion
+                customBackground = result.customBackground
+                target.setAppearance(result.preferences, customBackground)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 YLog.error(TAG, "Failed to refresh media artwork", error)

@@ -13,16 +13,18 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.os.SystemClock
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -31,21 +33,21 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.view.setPadding
 import io.github.proify.android.extensions.dp
-import io.github.proify.android.extensions.sp
+import io.github.proify.lyricon.app.activity.lyric.immersive.MediaPanelBackdropView
 import io.github.proify.lyricon.lyric.model.Song
 import io.github.proify.lyricon.xposed.BuildConfig
-import io.github.proify.lyricon.xposed.R
-import io.github.proify.lyricon.xposed.systemui.lyric.control.LyricControlPanel.Companion.NO_SEEK_TARGET
 import io.github.proify.lyricon.xposed.systemui.util.MediaTrackMeta
+import java.util.Locale
+import java.util.function.Consumer
 import kotlin.math.abs
-import io.github.proify.lyricon.app.activity.lyric.immersive.MediaPanelBackdropView
 
 /**
  * 状态栏歌词控制面板的内容视图（卡片本体）。
  *
  * 布局结构（全部代码构建，运行在 SystemUI 进程内）：
- *  [封面] [歌名/歌手 + 进度条 + 时间行]
- *  [音乐标签] [上一首] [播放/暂停] [下一首] [AI]
+ *  [封面] [歌名 / 歌手]
+ *  [当前时间] [进度条] [总时长]
+ *  [喜爱] [上一首] [播放/暂停] [下一首] [沉浸歌词]
  *
  * 面板持有全部子视图引用并封装更新方法（歌曲、进度、封面、背景取色），
  * 交互则通过 [ActionListener] 回抛给宿主（[LyricControlPopup]）。
@@ -74,7 +76,20 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
     // ---- 视图（在 init 中创建并组装） ----
     private val card: FrameLayout
     private val content: LinearLayout
-    private val backdrop: MediaPanelBackdropView
+    private var palette = MediaPanelPalette.Default
+    private val glass = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(palette.glassTop, palette.glassBottom)
+    ).apply { cornerRadius = CARD_RADIUS_DP.dp.toFloat() }
+    private val edgeGlow = MediaPanelEdgeGlow(CARD_RADIUS_DP.dp.toFloat(), palette.fill)
+    private var blur: Drawable? = null
+    private var blurEnabled = false
+    private val windowManager = context.getSystemService(WindowManager::class.java)
+    private val blurListener = Consumer<Boolean> { enabled ->
+        blurEnabled = enabled
+        updateGlassBlur()
+    }
+    private var backdrop: MediaPanelBackdropView? = null
     private var coverBitmap: Bitmap? = null
     private var customBackground: Bitmap? = null
     private var backdropPreferences: Map<String, *> = emptyMap<String, Any>()
@@ -90,7 +105,7 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
      */
     private val titleView: MarqueeTitleView
     private val artistView: TextView
-    private val seekBar: SeekBar
+    private val seekBar: MediaPanelSeekBar
     private val currentTimeView: TextView
     private val totalTimeView: TextView
     private val previousButton: ImageView
@@ -138,26 +153,19 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
 
         content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(CARD_PADDING_DP.dp, CARD_PADDING_DP.dp, CARD_PADDING_DP.dp, 19.dp)
+            setPadding(CARD_PADDING_DP.dp, CARD_PADDING_DP.dp, CARD_PADDING_DP.dp, CARD_BOTTOM_PADDING_DP.dp)
         }
-        val moduleContext = context.createPackageContext(BuildConfig.APP_PACKAGE_NAME, Context.CONTEXT_IGNORE_SECURITY)
-        val backdropContext = object : android.view.ContextThemeWrapper(moduleContext, android.R.style.Theme_Material_NoActionBar) {
-            override fun getApplicationContext(): Context = context.applicationContext ?: context
-            override fun registerComponentCallbacks(callback: android.content.ComponentCallbacks) = applicationContext.registerComponentCallbacks(callback)
-            override fun unregisterComponentCallbacks(callback: android.content.ComponentCallbacks) = applicationContext.unregisterComponentCallbacks(callback)
-        }
-        backdrop = MediaPanelBackdropView(backdropContext)
         card = object : FrameLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 measureChild(content, widthMeasureSpec, heightMeasureSpec)
                 setMeasuredDimension(resolveSize(content.measuredWidth, widthMeasureSpec), resolveSize(content.measuredHeight, heightMeasureSpec))
-                backdrop.measure(MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY))
+                backdrop?.measure(MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY))
             }
         }.apply {
             clipToOutline = true
             outlineProvider = G2RoundedCorner.outlineProvider(CARD_RADIUS_DP.dp.toFloat())
-            background = ControlUi.roundedDrawable(CARD_COLOR, CARD_RADIUS_DP.dp.toFloat())
-            addView(backdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            background = glass
+            foreground = edgeGlow
             addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             setOnClickListener { actionListener?.onImmersiveLyrics(it) }
         }
@@ -177,7 +185,7 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
         titleView = MarqueeTitleView(context).apply {
             contentDescription = "歌名，打开 Lyrico"
             setOnClickListener { actionListener?.onTitle(it) }
-            textSize = TITLE_TEXT_SIZE_SP.sp
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TITLE_TEXT_SIZE_SP, resources.displayMetrics)
             textColor = TEXT_COLOR_PRIMARY
             textTypeface = Typeface.create(Typeface.DEFAULT, 700, false)
             // 单行、滚动与渐隐参数均由 MarqueeTitleView 内部管理
@@ -187,24 +195,18 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
             contentDescription = "歌手"
             textSize = ARTIST_TEXT_SIZE_SP
             setTextColor(TEXT_COLOR_SECONDARY)
-            typeface = Typeface.create(Typeface.DEFAULT, 600, false)
-            maxLines = 1
+            typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+            includeFontPadding = false
+            isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
         }
 
-        seekBar = SeekBar(context).apply {
+        seekBar = MediaPanelSeekBar(context).apply {
             contentDescription = "播放进度"
-            // 长圆形（胶囊）轨道：非 Material 细线，两端为半圆
-            progressDrawable = longRoundedTrack()
-            // 系统流体云同款小圆点
-            thumb = seekThumb()
-            thumbOffset = 0
-            // 取消素材主题自带的按压圆形 ripple
-            background = null
             max = SEEK_MAX
-            splitTrack = false
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
+                    updateTrail()
                     if (fromUser) {
                         currentTimeView.text = formatTime(progressToPosition(progress))
                     }
@@ -227,19 +229,13 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
             setPadding(0)
         }
 
-        currentTimeView = TextView(context).apply {
-            textSize = TIME_TEXT_SIZE_SP
-            setTextColor(TEXT_COLOR_SECONDARY)
-            isSingleLine = true
-        }
-
-        totalTimeView = TextView(context).apply {
-            textSize = TIME_TEXT_SIZE_SP
-            setTextColor(TEXT_COLOR_SECONDARY)
-        }
+        currentTimeView = timeLabel(Gravity.LEFT)
+        totalTimeView = timeLabel(Gravity.RIGHT)
 
         previousButton = ImageView(context).apply {
+            contentDescription = "上一首"
             scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(6.5f.dp)
             setImageDrawable(
                 moduleRes.getDrawable(
                     drawableId("sui_control_skip_previous_fill1_24px"),
@@ -252,18 +248,21 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
 
         playButton = ImageView(context).apply {
             setImageDrawable(playPauseIcon(playing = false))
+            contentDescription = "播放"
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(1.dp)
+            setPadding(5.dp)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.argb(51, 255, 255, 255))
+                setColor(PLAY_BUTTON_COLOR)
             }
             setOnTouchListener(ControlUi.pressFeedbackListener())
             setOnClickListener { actionListener?.onTogglePlay() }
         }
 
         nextButton = ImageView(context).apply {
+            contentDescription = "下一首"
             scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(6.5f.dp)
             setImageDrawable(
                 moduleRes.getDrawable(
                     drawableId("sui_control_skip_next_fill1_24px"),
@@ -275,6 +274,7 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
         }
 
         favoriteButton = ImageView(context).apply {
+            setPadding(10.dp)
             setImageDrawable(moduleRes.getDrawable(drawableId("sui_control_favorite"), context.theme))
             imageTintList = android.content.res.ColorStateList.valueOf(TEXT_COLOR_PRIMARY)
             contentDescription = "喜爱"
@@ -284,6 +284,7 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
         }
 
         lyricsButton = ImageView(context).apply {
+            setPadding(10.dp)
             setImageDrawable(
                 moduleRes.getDrawable(
                     drawableId("sui_control_immersive_lyrics"),
@@ -314,14 +315,45 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
         bindSong(song = null, position = 0L)
     }
 
-    // -------------------------------------------------------------------------
-    // 生命周期
-    // -------------------------------------------------------------------------
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isHardwareAccelerated) {
+            windowManager?.addCrossWindowBlurEnabledListener(context.mainExecutor, blurListener)
+        }
     }
+
+    override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            windowManager?.removeCrossWindowBlurEnabledListener(blurListener)
+        }
+        blurEnabled = false
+        updateGlassBlur()
+        blur = null
+        super.onDetachedFromWindow()
+    }
+
+    private fun updateGlassBlur() {
+        if (blurEnabled && backdrop == null && isAttachedToWindow) {
+            if (card.background !== glass) return
+            val drawable = blur ?: createGlassBlur()?.also { blur = it } ?: return
+            drawable.alpha = 255
+            card.background = LayerDrawable(arrayOf(drawable, glass))
+        } else if (card.background !== glass) {
+            blur?.alpha = 0
+            card.background = glass
+        }
+    }
+
+    /** PopupWindow 没有 Window 实例，向已挂载的窗口根视图请求卡片范围的模糊。 */
+    @SuppressLint("DiscouragedPrivateApi", "PrivateApi")
+    private fun createGlassBlur(): Drawable? = runCatching {
+        val root = View::class.java.getMethod("getViewRootImpl").invoke(this)
+        val drawable = root.javaClass.getMethod("createBackgroundBlurDrawable").invoke(root) as Drawable
+        val type = drawable.javaClass
+        type.getMethod("setCornerRadius", Float::class.javaPrimitiveType).invoke(drawable, CARD_RADIUS_DP.dp.toFloat())
+        type.getMethod("setBlurRadius", Int::class.javaPrimitiveType).invoke(drawable, CARD_BLUR_RADIUS_DP.dp)
+        drawable
+    }.getOrNull()
 
     /**
      * 消费未被子视图处理的触摸事件，确保事件链不断（UP/CANCEL 一定能到达）。
@@ -506,7 +538,8 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
 
         // 仅真正切歌（标题或时长变化）时解除 seek 锁定；
         // 同歌元数据刷新不重置，避免打断锁定导致 seek 回跳
-        if (titleText != lastBoundTitle || newDurationMs != songDurationMs) {
+        val trackChanged = titleText != lastBoundTitle || newDurationMs != songDurationMs
+        if (trackChanged) {
             seekTargetPosition = NO_SEEK_TARGET
         }
         lastBoundTitle = titleText
@@ -519,6 +552,7 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
         setTextIfChanged(totalTimeView, formatTime(songDurationMs))
 
         updatePosition(position)
+        if (trackChanged) seekBar.updateTrail(animate = false)
     }
 
     /** 刷新进度（拖动或刚体锁定期间忽略外部刷新）。 */
@@ -554,121 +588,112 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
     /** 刷新播放/暂停图标。 */
     fun setPlaying(playing: Boolean) {
         playButton.setImageDrawable(playPauseIcon(playing))
+        playButton.contentDescription = if (playing) "暂停" else "播放"
         backdropPlaying = playing
         updateBackdrop()
     }
 
     /** 设置封面图片。 */
-    fun setCover(bitmap: Bitmap?) {
+    fun setCover(bitmap: Bitmap?) = setCover(bitmap, MediaPanelPalette.from(bitmap))
+
+    internal fun setCover(bitmap: Bitmap?, newPalette: MediaPanelPalette) {
         if (bitmap == null) coverView.setImageDrawable(null) else coverView.setImageBitmap(bitmap)
         coverBitmap = bitmap
-        seekBar.progressDrawable = longRoundedTrack(accentColor(bitmap))
+        if (palette != newPalette) {
+            palette = newPalette
+            seekBar.setPalette(palette)
+            glass.colors = intArrayOf(palette.glassTop, palette.glassBottom)
+            edgeGlow.setColor(palette.fill)
+        }
         updateBackdrop()
     }
 
-    /** 用封面主色的暗化色刷新卡片背景。 */
+    /** 用户选过的沉浸背景也用于媒体栏。 */
     fun setAppearance(preferences: Map<String, *>, custom: Bitmap? = null) {
         backdropPreferences = preferences
         customBackground = custom
+        val mode = (preferences["background_mode"] as? Number)?.toInt()
+        if (mode != null && mode in 0..4) {
+            if (backdrop == null) {
+                val moduleContext = context.createPackageContext(BuildConfig.APP_PACKAGE_NAME, Context.CONTEXT_IGNORE_SECURITY)
+                val backdropContext = object : android.view.ContextThemeWrapper(moduleContext, android.R.style.Theme_Material_NoActionBar) {
+                    override fun getApplicationContext(): Context = context.applicationContext ?: context
+                    override fun registerComponentCallbacks(callback: android.content.ComponentCallbacks) = applicationContext.registerComponentCallbacks(callback)
+                    override fun unregisterComponentCallbacks(callback: android.content.ComponentCallbacks) = applicationContext.unregisterComponentCallbacks(callback)
+                }
+                backdrop = MediaPanelBackdropView(backdropContext).also {
+                    card.addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+                }
+            }
+        } else {
+            backdrop?.let { card.removeView(it) }
+            backdrop = null
+        }
+        updateGlassBlur()
         updateBackdrop()
     }
 
-    private fun updateBackdrop() = backdrop.update(coverBitmap, backdropPreferences, backdropPlaying, backdropPosition, customBackground)
-
-    /**
-     * 长圆（胶囊）轨道 Drawable：底轨 + 已填充进度两层，两端为半圆。
-     * 每层以固定高度、垂直居中放置，避免 Material 细线样式。
-     */
-    private fun longRoundedTrack(fillColor: Int = TEXT_COLOR_PRIMARY): Drawable {
-        val h = LONG_ROUNDED_TRACK_HEIGHT_DP.dp
-        val radius = h / 2f
-        val track = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(SEEK_TRACK_COLOR)
-            setSize(0, h)
-        }
-        val fill = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(fillColor)
-            setSize(0, h)
-        }
-        val clip = ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL)
-        val layers = LayerDrawable(arrayOf(track, clip))
-        layers.setLayerGravity(0, Gravity.CENTER_VERTICAL)
-        layers.setLayerGravity(1, Gravity.CENTER_VERTICAL)
-        return layers
+    private fun updateBackdrop() {
+        backdrop?.update(coverBitmap, backdropPreferences, backdropPlaying, backdropPosition, customBackground)
     }
 
     // -------------------------------------------------------------------------
     // 布局组装
     // -------------------------------------------------------------------------
 
-    /**
-     * 歌曲信息行：封面 | 歌名/歌手 | 进度条 | 时间，全在同一水平线。
-     */
+    private fun timeLabel(alignment: Int) = TextView(context).apply {
+        gravity = alignment or Gravity.CENTER_VERTICAL
+        textSize = TIME_TEXT_SIZE_SP
+        setTextColor(TIME_COLOR)
+        typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+        fontFeatureSettings = "tnum"
+        includeFontPadding = false
+        minWidth = TIME_LABEL_WIDTH_DP.dp
+        isSingleLine = true
+    }
+
     private fun buildInfoRow() {
         val titleColumn = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(TITLE_COLUMN_LEFT_PADDING_DP.dp, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { weight = 1f }
-            // clipChildren = false
-            clipToPadding = false
         }
         titleColumn.addView(titleView)
-        titleColumn.addView(artistView)
+        titleColumn.addView(artistView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = METADATA_LINE_GAP_DP.dp })
 
         val infoRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, INFO_ROW_BOTTOM_PADDING_DP.dp)
         }
         infoRow.addView(coverView)
-        infoRow.addView(titleColumn)
+        infoRow.addView(titleColumn, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginStart = COVER_TITLE_GAP_DP.dp })
         content.addView(infoRow)
 
         val seekRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, SEEK_ROW_TOP_PADDING_DP.dp, 0, 0)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
         seekRow.addView(currentTimeView)
-        seekRow.addView(seekBar, LinearLayout.LayoutParams(0, 16.dp).apply {
-            weight = 1f
-            marginStart = 8.dp
-            marginEnd = 8.dp
+        seekRow.addView(seekBar, LinearLayout.LayoutParams(0, SEEK_TOUCH_HEIGHT_DP.dp, 1f).apply {
+            leftMargin = SEEK_LABEL_GAP_DP.dp
+            rightMargin = SEEK_LABEL_GAP_DP.dp
         })
         seekRow.addView(totalTimeView)
-        content.addView(seekRow)
+        content.addView(seekRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = SEEK_ROW_TOP_MARGIN_DP.dp })
     }
 
-    /**
-     * 操作按钮行：音乐标签、上一首、播放/暂停、下一首均分宽度，
-     * 右下圆形 AI 图标独立最右，与参考图布局一致。
-     */
     private fun buildActionRow() {
-        // 中心点位置对齐系统流体云：喜爱 / 上一首 / 播放 / 下一首 / 歌词
-        val row = FractionControlRow(context).apply {
-            setPadding(0, ACTION_ROW_TOP_PADDING_DP.dp, 0, 0)
-            cardSidePadding = CARD_PADDING_DP.dp
-        }
-        row.addView(favoriteButton, FractionControlRow.LayoutParams(ACTION_BUTTON_SIZE_DP.dp))
-        row.addView(previousButton, FractionControlRow.LayoutParams(34.dp))
-        row.addView(playButton, FractionControlRow.LayoutParams(PLAY_BUTTON_SIZE_DP.dp))
-        row.addView(nextButton, FractionControlRow.LayoutParams(34.dp))
-        row.addView(lyricsButton, FractionControlRow.LayoutParams(ACTION_BUTTON_SIZE_DP.dp))
-
-        // 喜爱按钮右边缘对齐左侧时间文本的右边缘
-        currentTimeView.addOnLayoutChangeListener { _, _, _, right, _, _, _, _, _ ->
-            if (row.heartRightAnchor != right) {
-                row.heartRightAnchor = right
-                row.requestLayout()
-            }
+        val row = PlaybackControlRow(context, BUTTON_SIZE_DP.dp, TRANSPORT_SPACING_DP.dp).apply {
+            addView(favoriteButton)
+            addView(previousButton)
+            addView(playButton)
+            addView(nextButton)
+            addView(lyricsButton)
         }
 
         content.addView(
@@ -690,42 +715,6 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
         return moduleRes.getDrawable(iconId, context.theme)
     }
 
-    /** 进度条圆点：系统流体云同款白色小圆。 */
-    private fun seekThumb(): Drawable = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(Color.WHITE)
-        setSize(SEEK_THUMB_SIZE_DP.dp, SEEK_THUMB_SIZE_DP.dp)
-    }
-
-    /** 取封面里最鲜艳的颜色做进度色，取不到时回退白色。 */
-    private fun accentColor(bitmap: Bitmap?): Int {
-        if (bitmap == null) return Color.WHITE
-        var best = Color.WHITE
-        var bestScore = 0f
-        val step = (minOf(bitmap.width, bitmap.height) / 24).coerceAtLeast(1)
-        val hsv = FloatArray(3)
-        var y = 0
-        while (y < bitmap.height) {
-            var x = 0
-            while (x < bitmap.width) {
-                val color = bitmap.getPixel(x, y)
-                Color.colorToHSV(color, hsv)
-                val score = hsv[1] * hsv[2]
-                if (score > bestScore) {
-                    bestScore = score
-                    best = color
-                }
-                x += step
-            }
-            y += step
-        }
-        if (bestScore <= 0.05f) return Color.WHITE
-        Color.colorToHSV(best, hsv)
-        hsv[1] = hsv[1].coerceIn(.35f, .85f)
-        hsv[2] = hsv[2].coerceIn(.75f, 1f)
-        return Color.HSVToColor(hsv)
-    }
-
     private fun positionToProgress(position: Long): Int {
         if (songDurationMs <= 0) return 0
         return ((position * SEEK_MAX) / songDurationMs).toInt().coerceIn(0, SEEK_MAX)
@@ -737,7 +726,7 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
         val totalSec = (ms / 1000).coerceAtLeast(0)
         val minutes = totalSec / 60
         val seconds = totalSec % 60
-        return "%d:%02d".format(minutes, seconds)
+        return "%02d:%02d".format(Locale.ROOT, minutes, seconds)
     }
 
     // -------------------------------------------------------------------------
@@ -745,23 +734,22 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
     // -------------------------------------------------------------------------
 
     private companion object {
-        const val CARD_RADIUS_DP = 26
-        const val COVER_RADIUS_DP = 10
+        const val CARD_RADIUS_DP = 28
+        const val CARD_BLUR_RADIUS_DP = 36
+        const val COVER_RADIUS_DP = 12
         const val COVER_SIZE_DP = 44
         const val CARD_PADDING_DP = 16
+        const val CARD_BOTTOM_PADDING_DP = 10
 
-        const val INFO_ROW_BOTTOM_PADDING_DP = 7
-        const val TITLE_COLUMN_LEFT_PADDING_DP = 8
-        const val SEEK_ROW_TOP_PADDING_DP = 0
-        const val ACTION_ROW_TOP_PADDING_DP = 10
-        const val ACTION_BUTTON_SIZE_DP = 24
-        const val PLAY_BUTTON_SIZE_DP = 44
-        const val PLAY_ICON_SIZE_DP = 16
+        const val COVER_TITLE_GAP_DP = 7
+        const val METADATA_LINE_GAP_DP = 8
+        const val SEEK_ROW_TOP_MARGIN_DP = 3
+        const val SEEK_LABEL_GAP_DP = 5
+        const val SEEK_TOUCH_HEIGHT_DP = 26
+        const val TIME_LABEL_WIDTH_DP = 30
+        const val BUTTON_SIZE_DP = 42
+        const val TRANSPORT_SPACING_DP = 65
         const val SEEK_MAX = 1000
-
-        /** 长圆（胶囊）进度轨道高度（dp）。 */
-        const val LONG_ROUNDED_TRACK_HEIGHT_DP = 4
-        const val SEEK_THUMB_SIZE_DP = 7
 
         /** 无 seek 锁定目标。 */
         const val NO_SEEK_TARGET = Long.MIN_VALUE
@@ -773,15 +761,15 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
         const val SEEK_TARGET_TOLERANCE_MS = 2000L
 
         const val TITLE_TEXT_SIZE_SP = 16f
-        const val ARTIST_TEXT_SIZE_SP = 15f
-        const val TIME_TEXT_SIZE_SP = 13f
+        const val ARTIST_TEXT_SIZE_SP = 14f
+        const val TIME_TEXT_SIZE_SP = 11f
 
         const val TITLE_WHEN_NO_SONG = "未在播放"
-        val CARD_COLOR = Color.argb(244, 28, 32, 46)
         val COVER_PLACEHOLDER_COLOR = Color.argb(70, 255, 255, 255)
         const val TEXT_COLOR_PRIMARY = Color.WHITE
-        val TEXT_COLOR_SECONDARY = Color.argb(158, 255, 255, 255)
-        val SEEK_TRACK_COLOR = Color.argb(51, 255, 255, 255)
+        val TEXT_COLOR_SECONDARY = Color.rgb(157, 157, 157)
+        val TIME_COLOR = Color.rgb(166, 166, 166)
+        val PLAY_BUTTON_COLOR = Color.argb(40, 210, 222, 255)
 
         // ---- 卡片触摸效果 ----
         const val TOUCH_PRESS_SCALE = 0.97f
@@ -798,54 +786,33 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
     }
 }
 
-/**
- * 控制行：五个按钮按固定比例的中心点排布，数值取自系统流体云
- * （卡片宽 328dp 时中心点约 26 / 101 / 164 / 227 / 290dp）。
- */
-private class FractionControlRow(context: Context) : ViewGroup(context) {
-    private val fractions = floatArrayOf(.079f, .308f, .5f, .692f, .886f)
-
-    /** 卡片左右内边距（px）：本行在 content 内部，宽度比卡片少两侧内边距。 */
-    var cardSidePadding: Int = 0
-
-    /** 喜爱按钮右边缘锚点（px，行内坐标）；-1 时回退到比例位置。 */
-    var heartRightAnchor: Int = -1
-
-    class LayoutParams(size: Int) : ViewGroup.LayoutParams(size, size)
-
+private class PlaybackControlRow(
+    context: Context,
+    private val buttonSize: Int,
+    private val transportSpacing: Int
+) : ViewGroup(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        var maxHeight = 0
+        val size = MeasureSpec.makeMeasureSpec(minOf(buttonSize, width / childCount), MeasureSpec.EXACTLY)
         for (index in 0 until childCount) {
-            val child = getChildAt(index)
-            val lp = child.layoutParams
-            child.measure(
-                MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
-            )
-            maxHeight = maxOf(maxHeight, child.measuredHeight)
+            getChildAt(index).measure(size, size)
         }
-        setMeasuredDimension(width, resolveSize(maxHeight + paddingTop + paddingBottom, heightMeasureSpec))
+        setMeasuredDimension(width, resolveSize(buttonSize, heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val cardWidth = width - paddingLeft - paddingRight + cardSidePadding * 2
-        val contentHeight = height - paddingTop - paddingBottom
+        val halfButton = getChildAt(0).measuredWidth / 2
+        val center = width / 2
+        val step = minOf(transportSpacing, (width - 2 * halfButton) / 4)
         for (index in 0 until childCount) {
             val child = getChildAt(index)
-            val fraction = fractions[index.coerceAtMost(fractions.lastIndex)]
-            val centerX = if (index == 0 && heartRightAnchor >= 0) {
-                heartRightAnchor - child.measuredWidth / 2
-            } else {
-                paddingLeft + (cardWidth * fraction).toInt() - cardSidePadding
+            val childLeft = when (index) {
+                0 -> 0
+                childCount - 1 -> width - child.measuredWidth
+                else -> center + (index - 2) * step - halfButton
             }
-            val centerY = paddingTop + contentHeight / 2
-            child.layout(
-                centerX - child.measuredWidth / 2,
-                centerY - child.measuredHeight / 2,
-                centerX + child.measuredWidth / 2,
-                centerY + child.measuredHeight / 2
-            )
+            val childTop = (height - child.measuredHeight) / 2
+            child.layout(childLeft, childTop, childLeft + child.measuredWidth, childTop + child.measuredHeight)
         }
     }
 }

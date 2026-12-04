@@ -69,7 +69,7 @@ object G2RoundedCorner {
      * @param height 矩形高
      * @param radius 四角统一圆角半径
      */
-    private fun roundRectPath(width: Int, height: Int, radius: Float): Path {
+    internal fun roundRectPath(width: Int, height: Int, radius: Float): Path {
         val w = width.toDouble()
         val h = height.toDouble()
         val r = radius.toDouble().coerceAtMost(minOf(width, height) * 0.5)

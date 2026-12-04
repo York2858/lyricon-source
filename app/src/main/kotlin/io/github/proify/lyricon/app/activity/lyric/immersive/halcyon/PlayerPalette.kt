@@ -3,9 +3,13 @@ package io.github.proify.lyricon.app.activity.lyric.immersive.halcyon
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.abs
 
 internal val LocalPlayerContentColor = androidx.compose.runtime.compositionLocalOf { androidx.compose.ui.graphics.Color.White }
+
+/** Artwork seed before applying the immersive player's saturation and brightness adjustments. */
+fun representativeCoverColor(bitmap: Bitmap?): Int? = PlayerPalette.representativeAccent(bitmap)?.toArgb()
 
 /**
  * Whether the player surface is currently visible to the user.
@@ -90,7 +94,7 @@ internal data class PlayerPalette(
             isLight = true
         )
 
-        private fun representativeAccent(source: Bitmap?): Color? {
+        internal fun representativeAccent(source: Bitmap?): Color? {
             if (source == null || source.isRecycled || source.width <= 0 || source.height <= 0) return null
             // getPixel() throws on HARDWARE bitmaps (e.g. images decoded by Coil); sample a software copy.
             val bitmap = if (source.config == Bitmap.Config.HARDWARE) {
