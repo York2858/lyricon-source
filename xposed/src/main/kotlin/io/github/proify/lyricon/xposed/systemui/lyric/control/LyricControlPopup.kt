@@ -26,7 +26,9 @@ import io.github.proify.lyricon.xposed.logger.YLog
 import io.github.proify.lyricon.xposed.systemui.ai.explain.AiExplainLauncher
 import io.github.proify.lyricon.xposed.BuildConfig
 import io.github.proify.lyricon.app.bridge.ImmersiveLyricsContract
+import io.github.proify.lyricon.xposed.systemui.lyric.FavoriteVoiceAnnouncer
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricDataHub
+import io.github.proify.lyricon.xposed.systemui.lyric.LyricPrefs
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricViewController
 import io.github.proify.lyricon.xposed.systemui.lyric.PlaybackControl
 import io.github.proify.lyricon.xposed.systemui.util.MediaTrackMeta
@@ -117,7 +119,12 @@ object LyricControlPopup : ActivePlayerListener, NotificationCoverHelper.OnCover
      */
     private val actionListener = object : LyricControlPanel.ActionListener {
         override fun onPrevious() {
-            PlaybackControl.previous()
+            if (LyricPrefs.replacePreviousWithFavorite) {
+                val target = panel ?: anchorView ?: return
+                onFavorite(target)
+            } else {
+                PlaybackControl.previous()
+            }
         }
 
         override fun onTogglePlay() {
@@ -172,6 +179,7 @@ object LyricControlPopup : ActivePlayerListener, NotificationCoverHelper.OnCover
                         favorite = result.getBoolean("favorite")
                         target.setFavorite(favorite)
                     }
+                    FavoriteVoiceAnnouncer.announce(button.context, result.getBoolean("favorite"))
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     android.widget.Toast.makeText(button.context, error.message ?: "喜爱记录保存失败", android.widget.Toast.LENGTH_LONG).show()

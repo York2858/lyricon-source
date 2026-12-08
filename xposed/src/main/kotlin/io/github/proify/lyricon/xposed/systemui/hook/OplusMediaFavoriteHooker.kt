@@ -21,6 +21,7 @@ import io.github.libxposed.api.XposedModule
 import io.github.proify.lyricon.app.bridge.FavoriteClient
 import io.github.proify.lyricon.app.bridge.FavoriteTrack
 import io.github.proify.lyricon.xposed.R
+import io.github.proify.lyricon.xposed.systemui.lyric.FavoriteVoiceAnnouncer
 import io.github.proify.lyricon.xposed.systemui.lyric.control.ControlUi
 import io.github.proify.lyricon.xposed.systemui.util.MediaTrackMeta
 import kotlinx.coroutines.CancellationException
@@ -212,7 +213,10 @@ internal object OplusMediaFavoriteHooker {
                     isClickable = true
                     isFocusable = true
                     isEnabled = true
-                    if (toggle) Log.i(logTag, "Favorite updated: player=${current.player}, favorite=$favorite")
+                    if (toggle) {
+                        Log.i(logTag, "Favorite updated: player=${current.player}, favorite=$favorite")
+                        FavoriteVoiceAnnouncer.announce(clientContext, favorite)
+                    }
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     if (toggle) {

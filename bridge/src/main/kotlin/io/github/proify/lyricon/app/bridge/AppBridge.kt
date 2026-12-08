@@ -91,11 +91,37 @@ object AppBridge {
         const val ACTION_SWITCH_LYRIC_MODE: Int = 5
         const val ACTION_TOGGLE_LYRICS: Int = 6
         const val ACTION_OPEN_LYRICO_RECOGNITION: Int = 7
+        const val ACTION_TOGGLE_FAVORITE: Int = 8
+
+        /** 将手势与控制面板中的「上一首」替换为「喜爱 / 取消喜爱」 */
+        const val KEY_REPLACE_PREVIOUS_WITH_FAVORITE: String =
+            "lyric_style_base_replace_previous_with_favorite"
+
+        /** 点击喜爱 / 取消喜爱时通过报幕语音播报 */
+        const val KEY_FAVORITE_VOICE_ANNOUNCE: String =
+            "lyric_style_base_favorite_voice_announce"
+
+        /** 喜爱成功时的语音播报文字 */
+        const val KEY_FAVORITE_VOICE_ADDED_TEXT: String =
+            "lyric_style_base_favorite_voice_added_text"
+
+        /** 取消喜爱时的语音播报文字 */
+        const val KEY_FAVORITE_VOICE_REMOVED_TEXT: String =
+            "lyric_style_base_favorite_voice_removed_text"
+
+        /** 喜爱语音播报音量（0..100） */
+        const val KEY_FAVORITE_VOICE_VOLUME: String =
+            "lyric_style_base_favorite_voice_volume"
 
         /* ---------- 默认值 ---------- */
 
         const val DEFAULT_ENABLED: Boolean = true
         const val DEFAULT_HAPTIC: Boolean = true
+        const val DEFAULT_REPLACE_PREVIOUS_WITH_FAVORITE: Boolean = false
+        const val DEFAULT_FAVORITE_VOICE_ANNOUNCE: Boolean = true
+        const val DEFAULT_FAVORITE_VOICE_ADDED_TEXT: String = "已收藏"
+        const val DEFAULT_FAVORITE_VOICE_REMOVED_TEXT: String = "已取消收藏"
+        const val DEFAULT_FAVORITE_VOICE_VOLUME: Int = 100
         const val DEFAULT_SWIPE_LEFT: Int = ACTION_NEXT
         const val DEFAULT_SWIPE_RIGHT: Int = ACTION_PREVIOUS
         const val DEFAULT_TAP: Int = ACTION_OPEN_CONTROL

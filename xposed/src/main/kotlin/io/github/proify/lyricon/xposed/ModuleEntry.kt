@@ -10,6 +10,7 @@ import androidx.annotation.Keep
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import io.github.proify.lyricon.common.PackageNames
+import io.github.proify.lyricon.xposed.bluetooth.BluetoothHooker
 import io.github.proify.lyricon.xposed.hook.GeneralHooker
 import io.github.proify.lyricon.xposed.logger.YLog
 import io.github.proify.lyricon.xposed.systemui.SystemUIHooker
@@ -35,6 +36,7 @@ class ModuleEntry : XposedModule() {
         private val scopes = listOf(
             PackageNames.APPLICATION,
             PackageNames.SYSTEM_UI,
+            PackageNames.BLUETOOTH,
         )
 
         lateinit var instance: ModuleEntry
@@ -68,9 +70,13 @@ class ModuleEntry : XposedModule() {
 
         YLog.info(TAG, "onPackageLoaded: $packageName")
 
-        GeneralHooker.hook(this, param)
         when (packageName) {
-            PackageNames.SYSTEM_UI -> SystemUIHooker.hook(this, param)
+            PackageNames.SYSTEM_UI -> {
+                GeneralHooker.hook(this, param)
+                SystemUIHooker.hook(this, param)
+            }
+            PackageNames.BLUETOOTH -> BluetoothHooker.hook(this, param)
+            else -> GeneralHooker.hook(this, param)
         }
     }
 }

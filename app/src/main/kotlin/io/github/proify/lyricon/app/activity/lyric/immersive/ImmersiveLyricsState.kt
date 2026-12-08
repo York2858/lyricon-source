@@ -312,7 +312,13 @@ internal class ImmersiveLyricsState(application: Application) : AndroidViewModel
                     FavoriteClient.toggle(getApplication(), track)
                 }
                 check(result.getBoolean("accepted")) { result.getString("error") ?: "喜爱记录保存失败" }
-                if (favoriteTrack == track) favorite = result.getBoolean("favorite")
+                val newFavorite = result.getBoolean("favorite")
+                if (favoriteTrack == track) favorite = newFavorite
+                runCatching {
+                    remote?.send(Message.obtain(null, Contract.ANNOUNCE_FAVORITE).apply {
+                        data = Bundle().apply { putBoolean("favorite", newFavorite) }
+                    })
+                }
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 playbackError = when (error) {

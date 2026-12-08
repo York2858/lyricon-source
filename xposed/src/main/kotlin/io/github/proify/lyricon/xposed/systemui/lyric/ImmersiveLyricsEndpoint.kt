@@ -173,12 +173,18 @@ object ImmersiveLyricsEndpoint {
                 response.putBoolean("accepted", failure == null)
                 if (failure != null) response.putString("error", failure.message ?: "跳转播放失败")
                 runCatching { reply?.send(Message.obtain(null, Contract.SEEK_AND_PLAY).apply { data = response }) }
+            } else if (message.what == Contract.ANNOUNCE_FAVORITE) {
+                FavoriteVoiceAnnouncer.announce(context, request.getBoolean("favorite"))
             } else if (request.getString("identity") == identity && song != null) {
                 val controls = SystemUIMediaUtils.getController(player)?.transportControls
                 runCatching {
                     when (message.what) {
                         Contract.TOGGLE -> if (LyricViewController.isPlaying) controls?.pause() else controls?.play()
-                        Contract.PREVIOUS -> controls?.skipToPrevious()
+                        Contract.PREVIOUS -> if (LyricPrefs.replacePreviousWithFavorite) {
+                            FavoriteVoiceAnnouncer.toggleCurrent(context)
+                        } else {
+                            controls?.skipToPrevious()
+                        }
                         Contract.NEXT -> controls?.skipToNext()
                         Contract.SEEK -> controls?.seekTo(request.getLong("position").coerceIn(0, song.duration.coerceAtLeast(song.lyrics?.maxOfOrNull { it.end } ?: 0)))
                     }

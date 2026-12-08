@@ -363,6 +363,47 @@ object LyricPrefs {
             LyricGesturePrefs.DEFAULT_HAPTIC
         )
 
+    /** 是否将手势与控制面板中的「上一首」替换为「喜爱 / 取消喜爱」 */
+    val replacePreviousWithFavorite: Boolean
+        get() = baseStylePrefs.getBoolean(
+            LyricGesturePrefs.KEY_REPLACE_PREVIOUS_WITH_FAVORITE,
+            LyricGesturePrefs.DEFAULT_REPLACE_PREVIOUS_WITH_FAVORITE
+        )
+
+    /** 点击喜爱 / 取消喜爱时是否播报语音 */
+    val favoriteVoiceAnnounce: Boolean
+        get() = baseStylePrefs.getBoolean(
+            LyricGesturePrefs.KEY_FAVORITE_VOICE_ANNOUNCE,
+            LyricGesturePrefs.DEFAULT_FAVORITE_VOICE_ANNOUNCE
+        )
+
+    /** 喜爱成功时的语音播报文字 */
+    val favoriteVoiceAddedText: String
+        get() = favoriteVoiceText(
+            LyricGesturePrefs.KEY_FAVORITE_VOICE_ADDED_TEXT,
+            LyricGesturePrefs.DEFAULT_FAVORITE_VOICE_ADDED_TEXT,
+        )
+
+    /** 取消喜爱时的语音播报文字 */
+    val favoriteVoiceRemovedText: String
+        get() = favoriteVoiceText(
+            LyricGesturePrefs.KEY_FAVORITE_VOICE_REMOVED_TEXT,
+            LyricGesturePrefs.DEFAULT_FAVORITE_VOICE_REMOVED_TEXT,
+        )
+
+    /** 喜爱语音播报音量（0..100） */
+    val favoriteVoiceVolumePercent: Int
+        get() = baseStylePrefs.getInt(
+            LyricGesturePrefs.KEY_FAVORITE_VOICE_VOLUME,
+            LyricGesturePrefs.DEFAULT_FAVORITE_VOICE_VOLUME,
+        ).coerceIn(0, 100)
+
+    private fun favoriteVoiceText(key: String, default: String): String =
+        baseStylePrefs.getString(key, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: default
+
     /**
      * 读取指定手势对应的动作 ID,不存在或内容异常时返回 [default]
      *

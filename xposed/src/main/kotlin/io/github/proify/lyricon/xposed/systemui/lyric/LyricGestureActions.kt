@@ -31,7 +31,9 @@ internal object LyricGestureActions {
             when (action) {
                 LyricGesturePrefs.ACTION_NONE -> Unit
                 LyricGesturePrefs.ACTION_TOGGLE_PLAY -> PlaybackControl.togglePlay()
-                LyricGesturePrefs.ACTION_PREVIOUS -> PlaybackControl.previous()
+                LyricGesturePrefs.ACTION_PREVIOUS ->
+                    if (LyricPrefs.replacePreviousWithFavorite) FavoriteVoiceAnnouncer.toggleCurrent(anchor.context)
+                    else PlaybackControl.previous()
                 LyricGesturePrefs.ACTION_NEXT -> PlaybackControl.next()
                 LyricGesturePrefs.ACTION_OPEN_CONTROL ->
                     if (allowControlPanel) LyricControlPopup.show(anchor)
@@ -41,6 +43,7 @@ internal object LyricGestureActions {
                     Intent(AppBridgeConstants.ACTION_TOGGLE_LYRICS)
                         .setClassName(PackageNames.APPLICATION, AppBridgeConstants.LYRIC_GESTURE_RECEIVER)
                 )
+                LyricGesturePrefs.ACTION_TOGGLE_FAVORITE -> FavoriteVoiceAnnouncer.toggleCurrent(anchor.context)
             }
         }.onFailure { YLog.error("LyricGestureActions", "Gesture action failed", it) }
     }

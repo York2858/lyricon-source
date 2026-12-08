@@ -14,6 +14,7 @@ object ImmersiveLyricsContract {
     const val PREPARE_MUSIC_TAGS = 8
     const val SYNC_OFFSET = 9
     const val RETRANSLATE = 10
+    const val ANNOUNCE_FAVORITE = 11
     const val MUSIC_TAG_CHOICES_ACTIVITY = "io.github.proify.lyricon.app.activity.lyric.immersive.MusicTagChoicesActivity"
     const val LYRICO_PACKAGE = "com.lonx.lyrico"
     const val ACTION_OPEN_PAGE = "com.lonx.lyrico.action.OPEN_PAGE"

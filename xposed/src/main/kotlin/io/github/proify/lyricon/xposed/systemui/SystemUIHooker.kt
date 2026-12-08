@@ -6,7 +6,15 @@
 
 package io.github.proify.lyricon.xposed.systemui
 
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.ViewGroup
 import androidx.core.view.doOnAttach
@@ -22,6 +30,7 @@ import io.github.proify.lyricon.subscriber.ConnectionListener
 import io.github.proify.lyricon.subscriber.LyriconFactory
 import io.github.proify.lyricon.subscriber.LyriconSubscriber
 import io.github.proify.lyricon.xposed.ModuleEntry
+import io.github.proify.lyricon.xposed.hook.MediaPreviousHook
 import io.github.proify.lyricon.xposed.hook.PackageHooker
 import io.github.proify.lyricon.xposed.logger.YLog
 import io.github.proify.lyricon.xposed.systemui.ai.translate.AiTranslator
@@ -32,6 +41,7 @@ import io.github.proify.lyricon.xposed.systemui.hook.StatusBarColorMonitor
 import io.github.proify.lyricon.xposed.systemui.hook.StatusBarDisableHooker
 import io.github.proify.lyricon.xposed.systemui.hook.StatusBarViewResolver
 import io.github.proify.lyricon.xposed.systemui.hook.ViewVisibilityTracker
+import io.github.proify.lyricon.xposed.systemui.lyric.FavoriteVoiceAnnouncer
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricDataHub
 import io.github.proify.lyricon.xposed.systemui.lyric.NeutronLyricWriteback
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricPrefs
@@ -151,6 +161,7 @@ object SystemUIHooker : PackageHooker() {
 
         io.github.proify.lyricon.xposed.systemui.hook.CleartextHostPolicy.initialize(module)
         ScreenStateMonitor.initialize(context)
+        installMediaPreviousInterception(context)
         // OplusMediaFavoriteHooker.initialize(module, classLoader) // 控制中心小卡片爱心暂不启用
         OplusLockscreenMediaFavoriteHooker.initialize(module, classLoader, context)
         OplusCapsuleHooker.initialize(module, classLoader)
@@ -367,6 +378,55 @@ object SystemUIHooker : PackageHooker() {
             Log.i("LyriconGesture", "Applied mode floating=$useFloatingLyric enabled=$lyricsEnabled " +
                 "floatingShown=${FloatingLyricController.lyricViewOrNull()?.isShown} " +
                 "statusBarShown=${StatusBarViewManager.controllers.count { it.lyricView.isShown }}")
+        }
+    }
+
+    private fun installMediaPreviousInterception(context: Context) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val triggerFavoriteToggle: () -> Unit = {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                FavoriteVoiceAnnouncer.toggleCurrent(context)
+            } else {
+                mainHandler.post { FavoriteVoiceAnnouncer.toggleCurrent(context) }
+            }
+        }
+
+        MediaPreviousHook.install(
+            module = module,
+            sourceTag = "SystemUI",
+            isEnabled = { LyricPrefs.replacePreviousWithFavorite },
+            onPrevious = triggerFavoriteToggle,
+        )
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                if (intent?.action != MediaPreviousHook.ACTION_TOGGLE_FAVORITE_MEDIA_KEY) return
+                if (!LyricPrefs.replacePreviousWithFavorite) return
+                YLog.info(TAG, "Received external Previous->Favorite toggle broadcast")
+                triggerFavoriteToggle()
+            }
+        }
+        val filter = IntentFilter(MediaPreviousHook.ACTION_TOGGLE_FAVORITE_MEDIA_KEY)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(
+                    receiver,
+                    filter,
+                    Manifest.permission.MEDIA_CONTENT_CONTROL,
+                    null,
+                    Context.RECEIVER_EXPORTED,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(
+                    receiver,
+                    filter,
+                    Manifest.permission.MEDIA_CONTENT_CONTROL,
+                    null,
+                )
+            }
+        }.onFailure {
+            YLog.error(TAG, "Failed to register external favorite toggle receiver", it)
         }
     }
 }
