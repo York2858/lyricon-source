@@ -301,14 +301,8 @@
     <string name="item_gesture_haptic_summary">手勢識別成功時震動，可關閉。</string>
     <string name="item_gesture_replace_previous_favorite">將「上一首」替換為「喜愛 / 取消喜愛」</string>
     <string name="item_gesture_replace_previous_favorite_summary">開啟後，狀態列歌詞手勢與控制面板中的「上一首」改為切換喜愛狀態。</string>
-    <string name="item_favorite_voice_announce">點擊喜愛時語音播報</string>
-    <string name="item_favorite_voice_announce_summary">喜愛或取消喜愛歌曲時，使用報幕語音播報自訂提示文字。</string>
-    <string name="item_favorite_voice_added_text">喜愛播報文字</string>
-    <string name="dialog_summary_favorite_voice_added_text">收藏歌曲時播報的語音文字，留空恢復預設「已收藏」。</string>
-    <string name="item_favorite_voice_removed_text">取消喜愛播報文字</string>
-    <string name="dialog_summary_favorite_voice_removed_text">取消收藏歌曲時播報的語音文字，留空恢復預設「已取消收藏」。</string>
-    <string name="item_favorite_voice_volume">喜愛播報音量</string>
-    <string name="item_favorite_voice_volume_summary">調整喜愛 / 取消喜愛語音播報的相對音量，0% 時不播報。</string>
+    <string name="item_lockscreen_favorite">鎖定畫面愛心按鈕</string>
+    <string name="item_lockscreen_favorite_summary">在相容的鎖定畫面媒體卡片上顯示詞幕的愛心按鈕。</string>
     <string name="item_base_width_in_landscape">寬度（橫向模式下）</string>
     <string name="dialog_summary_base_width_in_landscape">控制歌詞視圖在橫向模式下可使用的最大寬度。</string>
     <string name="item_base_width_color_os_capsule_in_landscape">寬度（流體膠囊＆橫向模式下）</string>

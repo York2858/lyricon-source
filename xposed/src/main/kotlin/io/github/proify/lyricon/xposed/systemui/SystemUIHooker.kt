@@ -190,6 +190,7 @@ object SystemUIHooker : PackageHooker() {
 
         StatusBarColorMonitor.initialize(module, classLoader)
         AiTranslator.init(context)
+        FavoriteVoiceAnnouncer.importLegacySettings(context)
         SystemUIMediaUtils.init(context)
         StatusBarViewResolver.init(module, context)
     }

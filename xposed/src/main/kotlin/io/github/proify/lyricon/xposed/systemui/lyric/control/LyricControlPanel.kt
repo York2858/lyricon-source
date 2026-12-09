@@ -113,6 +113,7 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
     private val nextButton: ImageView
     private val lyricsButton: ImageView
     private val favoriteButton: ImageView
+    private var favoriteIconFilled = false
 
     /** 模块（宿主 App）Resources，用于加载自带图标。 */
     private val moduleRes: Resources = ControlUi.moduleResources(context)
@@ -517,13 +518,16 @@ class LyricControlPanel(context: Context) : FrameLayout(context) {
      *                   某个字段缺失时回退到 Song。
      */
     fun setFavorite(favorite: Boolean, busy: Boolean = false, available: Boolean = true) {
-        favoriteButton.setImageDrawable(moduleRes.getDrawable(drawableId(
-            if (favorite) "sui_control_favorite_filled" else "sui_control_favorite"), context.theme)
-            .mutate().apply { setTint(TEXT_COLOR_PRIMARY) })
+        if (favoriteIconFilled != favorite) {
+            favoriteIconFilled = favorite
+            favoriteButton.setImageDrawable(moduleRes.getDrawable(drawableId(
+                if (favorite) "sui_control_favorite_filled" else "sui_control_favorite"), context.theme)
+                .mutate().apply { setTint(TEXT_COLOR_PRIMARY) })
+            favoriteButton.contentDescription = if (favorite) "取消喜爱" else "喜爱"
+            favoriteButton.tooltipText = favoriteButton.contentDescription
+        }
         favoriteButton.isEnabled = available && !busy
         favoriteButton.alpha = if (busy || !available) .45f else 1f
-        favoriteButton.contentDescription = if (favorite) "取消喜爱" else "喜爱"
-        favoriteButton.tooltipText = favoriteButton.contentDescription
     }
 
     fun bindSong(

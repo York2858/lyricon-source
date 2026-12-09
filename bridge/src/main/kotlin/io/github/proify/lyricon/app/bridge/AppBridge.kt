@@ -98,6 +98,9 @@ object AppBridge {
             "lyric_style_base_replace_previous_with_favorite"
 
         /** 点击喜爱 / 取消喜爱时通过报幕语音播报 */
+        const val KEY_LOCKSCREEN_FAVORITE_ENABLED = "lyric_style_base_lockscreen_favorite_enabled"
+        const val DEFAULT_LOCKSCREEN_FAVORITE_ENABLED = false
+
         const val KEY_FAVORITE_VOICE_ANNOUNCE: String =
             "lyric_style_base_favorite_voice_announce"
 

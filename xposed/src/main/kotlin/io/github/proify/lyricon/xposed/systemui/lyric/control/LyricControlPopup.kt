@@ -30,6 +30,7 @@ import io.github.proify.lyricon.xposed.systemui.lyric.FavoriteVoiceAnnouncer
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricDataHub
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricPrefs
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricViewController
+import io.github.proify.lyricon.xposed.systemui.lyric.NeutronFavoriteControl
 import io.github.proify.lyricon.xposed.systemui.lyric.PlaybackControl
 import io.github.proify.lyricon.xposed.systemui.util.MediaTrackMeta
 import io.github.proify.lyricon.xposed.systemui.util.NotificationCoverHelper
@@ -164,8 +165,11 @@ object LyricControlPopup : ActivePlayerListener, NotificationCoverHelper.OnCover
         }
 
         override fun onFavorite(button: View) {
-            val track = currentFavoriteTrack() ?: return
             if (favoriteWriting) return
+            val controller = SystemUIMediaUtils.getMusicController(LyricViewController.activePackage)
+            if (NeutronFavoriteControl.toggleIfEnabled(button.context, controller)) return
+
+            val track = FavoriteVoiceAnnouncer.currentTrack(controller) ?: return
             val target = panel ?: return
             favoriteJob?.cancel()
             favoriteWriting = true
@@ -434,22 +438,26 @@ object LyricControlPopup : ActivePlayerListener, NotificationCoverHelper.OnCover
         refreshCover()
     }
 
-    private fun currentFavoriteTrack(): FavoriteTrack? {
-        val controller = SystemUIMediaUtils.getMusicController(LyricViewController.activePackage)
-        val player = controller?.packageName ?: LyricViewController.activePackage
-        val metadata = controller?.metadata
-        val meta = metadata?.let(MediaTrackMeta::extract)
-        val song = LyricViewController.currentSong
-        return FavoriteTrack(player, metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty(),
-            meta?.title ?: song?.name.orEmpty(), meta?.artist ?: song?.artist.orEmpty(), meta?.album.orEmpty(),
-            meta?.durationMs ?: song?.duration ?: 0).takeIf { it.player.isNotBlank() && it.title.isNotBlank() }
-    }
+    private fun currentFavoriteTrack(): FavoriteTrack? = FavoriteVoiceAnnouncer.currentTrack(
+        SystemUIMediaUtils.getMusicController(LyricViewController.activePackage)
+    )
 
     private fun refreshFavorite(force: Boolean = false) {
         val target = panel ?: return
-        val track = currentFavoriteTrack()
-        if (track == null) { target.setFavorite(false, available = false); return }
         if (favoriteWriting) return
+        val controller = SystemUIMediaUtils.getMusicController(LyricViewController.activePackage)
+        val metadata = controller?.metadata
+        if (NeutronFavoriteControl.handles(controller)) {
+            favoriteJob?.cancel()
+            favoriteJob = null
+            favoriteTrack = null
+            val rating = NeutronFavoriteControl.read(metadata)
+            target.setFavorite(rating == true, available = rating != null)
+            return
+        }
+
+        val track = FavoriteVoiceAnnouncer.currentTrack(controller, metadata)
+        if (track == null) { target.setFavorite(false, available = false); return }
         val changed = track != favoriteTrack
         if (!changed && !force && android.os.SystemClock.elapsedRealtime() - favoriteCheckedAt < 5000) return
         if (favoriteJob?.isActive == true && !changed) return
@@ -460,7 +468,9 @@ object LyricControlPopup : ActivePlayerListener, NotificationCoverHelper.OnCover
         favoriteCheckedAt = android.os.SystemClock.elapsedRealtime()
         favoriteJob = favoriteScope.launch {
             val result = runCatching { FavoriteClient.request(target.context, track) }.getOrNull()
-            if (currentFavoriteTrack() == track && panel === target && result?.getBoolean("accepted") == true) {
+            if (favoriteTrack == track && currentFavoriteTrack() == track && panel === target &&
+                result?.getBoolean("accepted") == true
+            ) {
                 favorite = result.getBoolean("favorite")
                 target.setFavorite(favorite)
             }

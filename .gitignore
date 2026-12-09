@@ -11,6 +11,8 @@ keystore.properties
 signing.properties
 *.jks
 *.keystore
+.env
+.env.*
 
 # Local IDE configuration and session state
 .idea/

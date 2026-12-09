@@ -308,14 +308,8 @@
     <string name="item_gesture_haptic_summary">Vibrate when a gesture is recognized; turn off to disable.</string>
     <string name="item_gesture_replace_previous_favorite">Replace Previous with Favorite / Unfavorite</string>
     <string name="item_gesture_replace_previous_favorite_summary">When enabled, Previous track actions in lyric gestures and the control panel toggle favorite instead.</string>
-    <string name="item_favorite_voice_announce">Announce favorite with voice</string>
-    <string name="item_favorite_voice_announce_summary">Speak custom text using SongCue voice when toggling favorite.</string>
-    <string name="item_favorite_voice_added_text">Favorite announcement text</string>
-    <string name="dialog_summary_favorite_voice_added_text">Spoken text when favoriting a track. Leave blank to restore default "已收藏".</string>
-    <string name="item_favorite_voice_removed_text">Unfavorite announcement text</string>
-    <string name="dialog_summary_favorite_voice_removed_text">Spoken text when unfavoriting a track. Leave blank to restore default "已取消收藏".</string>
-    <string name="item_favorite_voice_volume">Favorite announcement volume</string>
-    <string name="item_favorite_voice_volume_summary">Relative volume for favorite / unfavorite voice announcements (0% mutes).</string>
+    <string name="item_lockscreen_favorite">Lock screen favorite button</string>
+    <string name="item_lockscreen_favorite_summary">Show Lyricon’s favorite button on compatible lock screen media cards.</string>
     <string name="item_ai_config_description">Note</string>
     <string name="dialog_summary_ai_config_description">Configuration note</string>
     <string name="not_configured">Not set</string>

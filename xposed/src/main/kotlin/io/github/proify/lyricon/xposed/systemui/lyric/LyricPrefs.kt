@@ -18,6 +18,7 @@ import io.github.proify.lyricon.lyric.style.PackageStyle
 import io.github.proify.lyricon.lyric.style.TextStyle
 import io.github.proify.lyricon.xposed.ModuleEntry
 import io.github.proify.lyricon.xposed.systemui.SystemUIHooker
+import io.github.proify.lyricon.xposed.systemui.hook.OplusLockscreenMediaFavoriteHooker
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -50,6 +51,10 @@ object LyricPrefs {
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == AppBridge.MusicTagPrefs.KEY_DEFAULT_COMPONENT) return@OnSharedPreferenceChangeListener
             StatusBarViewManager.runOnMainThread {
+                if (key == LyricGesturePrefs.KEY_LOCKSCREEN_FAVORITE_ENABLED || key == null) {
+                    OplusLockscreenMediaFavoriteHooker.onPreferenceChanged()
+                    if (key != null) return@runOnMainThread
+                }
                 if (key != BasicStyle.KEY_FLOATING_MODE && key != BasicStyle.KEY_LYRICS_ENABLED) {
                     scheduleConfigurationUpdate(key)
                 }
@@ -368,6 +373,12 @@ object LyricPrefs {
         get() = baseStylePrefs.getBoolean(
             LyricGesturePrefs.KEY_REPLACE_PREVIOUS_WITH_FAVORITE,
             LyricGesturePrefs.DEFAULT_REPLACE_PREVIOUS_WITH_FAVORITE
+        )
+
+    val lockscreenFavoriteEnabled: Boolean
+        get() = baseStylePrefs.getBoolean(
+            LyricGesturePrefs.KEY_LOCKSCREEN_FAVORITE_ENABLED,
+            LyricGesturePrefs.DEFAULT_LOCKSCREEN_FAVORITE_ENABLED,
         )
 
     /** 点击喜爱 / 取消喜爱时是否播报语音 */

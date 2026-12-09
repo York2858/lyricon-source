@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.media.MediaMetadata
+import android.media.session.MediaController
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -35,6 +36,7 @@ internal object FavoriteVoiceAnnouncer {
     private const val SONGCUE_PACKAGE = "io.github.soclear.songcue"
     private const val SONGCUE_SERVICE = "io.github.soclear.songcue.service.AnnounceService"
     private const val MSG_SPEAK = 2
+    private const val MSG_IMPORT_FAVORITE_SETTINGS = 6
     private const val IDLE_UNBIND_DELAY_MS = 30_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -45,9 +47,7 @@ internal object FavoriteVoiceAnnouncer {
     private var bindingInProgress = false
     private var appContext: Context? = null
     private var speechSerial = 100_000
-    private var pendingSpeak: PendingSpeak? = null
-
-    private data class PendingSpeak(val text: String, val volume: Float)
+    private var pendingSpeak: Boolean? = null
 
     private var toggleJob: Job? = null
     private var toggling = false
@@ -59,11 +59,13 @@ internal object FavoriteVoiceAnnouncer {
             mainHandler.post {
                 bindingInProgress = false
                 remoteMessenger = service?.let(::Messenger)
+                val migration = Message.obtain(null, MSG_IMPORT_FAVORITE_SETTINGS).apply {
+                    data = legacySettings()
+                }
+                runCatching { remoteMessenger?.send(migration) }
                 val queued = pendingSpeak
                 pendingSpeak = null
-                if (queued != null && queued.text.isNotBlank()) {
-                    sendSpeak(queued.text, queued.volume)
-                }
+                queued?.let(::sendSpeak)
                 scheduleIdleUnbind()
             }
         }
@@ -102,37 +104,29 @@ internal object FavoriteVoiceAnnouncer {
     internal fun resolveSpeakVolume(volumePercent: Int): Float =
         (volumePercent.coerceIn(0, 100) / 100f)
 
-    fun announce(context: Context, favorite: Boolean) {
-        if (!LyricPrefs.favoriteVoiceAnnounce) return
-        val volume = resolveSpeakVolume(LyricPrefs.favoriteVoiceVolumePercent)
-        if (volume <= 0f) return
-        val text = resolveSpeakText(
-            favorite = favorite,
-            addedText = LyricPrefs.favoriteVoiceAddedText,
-            removedText = LyricPrefs.favoriteVoiceRemovedText,
-        )
+    fun importLegacySettings(context: Context) {
         val app = context.applicationContext ?: context
-        appContext = app
+        // Import existing preferences even if the user opens SongCue before the next favorite.
         mainHandler.post {
-            mainHandler.removeCallbacks(idleUnbindRunnable)
-            val remote = remoteMessenger
-            if (remote != null) {
-                if (!sendSpeak(text, volume)) {
-                    remoteMessenger = null
-                    pendingSpeak = PendingSpeak(text, volume)
-                    bindService(app)
-                }
-            } else {
-                pendingSpeak = PendingSpeak(text, volume)
-                bindService(app)
-            }
+            appContext = app
+            bindService(app)
         }
     }
 
-    fun currentTrack(): FavoriteTrack? {
-        val controller = SystemUIMediaUtils.getMusicController(LyricViewController.activePackage)
+    fun announce(context: Context, favorite: Boolean) {
+        val app = context.applicationContext ?: context
+        mainHandler.post {
+            mainHandler.removeCallbacks(idleUnbindRunnable)
+            if (remoteMessenger != null && sendSpeak(favorite)) return@post
+            if (serviceBound && !bindingInProgress) unbindQuietly()
+            appContext = app
+            pendingSpeak = favorite
+            bindService(app)
+        }
+    }
+
+    fun currentTrack(controller: MediaController?, metadata: MediaMetadata? = controller?.metadata): FavoriteTrack? {
         val player = controller?.packageName ?: LyricViewController.activePackage
-        val metadata = controller?.metadata
         val meta = metadata?.let(MediaTrackMeta::extract)
         val song = LyricViewController.currentSong
         return FavoriteTrack(
@@ -146,7 +140,10 @@ internal object FavoriteVoiceAnnouncer {
     }
 
     fun toggleCurrent(context: Context) {
-        val track = currentTrack()
+        val controller = SystemUIMediaUtils.getMusicController(LyricViewController.activePackage)
+        if (NeutronFavoriteControl.toggleIfEnabled(context, controller)) return
+
+        val track = currentTrack(controller)
         if (track == null) {
             Toast.makeText(context, "当前没有可收藏的歌曲", Toast.LENGTH_SHORT).show()
             return
@@ -193,13 +190,28 @@ internal object FavoriteVoiceAnnouncer {
         }
     }
 
-    private fun sendSpeak(text: String, volume: Float): Boolean {
+    private fun legacySettings() = Bundle().apply {
+        putBoolean("favorite_enabled", LyricPrefs.favoriteVoiceAnnounce)
+        putString("favorite_added_text", LyricPrefs.favoriteVoiceAddedText)
+        putString("favorite_removed_text", LyricPrefs.favoriteVoiceRemovedText)
+        putInt("favorite_volume_percent", LyricPrefs.favoriteVoiceVolumePercent)
+    }
+
+    private fun sendSpeak(favorite: Boolean): Boolean {
         val remote = remoteMessenger ?: return false
+        val settings = legacySettings()
+        val volume = resolveSpeakVolume(settings.getInt("favorite_volume_percent"))
+        // Older SongCue builds ignore the event and still use these text and volume fields.
+        val fallbackText = if (settings.getBoolean("favorite_enabled") && volume > 0f) {
+            resolveSpeakText(favorite, settings.getString("favorite_added_text").orEmpty(),
+                settings.getString("favorite_removed_text").orEmpty())
+        } else ""
         val msg = Message.obtain(null, MSG_SPEAK).apply {
-            data = Bundle().apply {
+            data = settings.apply {
                 putInt("serial", ++speechSerial)
-                putString("text", text)
-                putFloat("volume", volume.coerceIn(0f, 1f))
+                putBoolean("favorite_event", favorite)
+                putString("text", fallbackText)
+                putFloat("volume", volume)
                 putBoolean("use_saved_voice", true)
                 putBoolean("duck", true)
             }

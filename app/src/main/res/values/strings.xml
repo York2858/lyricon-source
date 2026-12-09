@@ -329,14 +329,8 @@
     <string name="item_gesture_haptic_summary">手势识别成功时震动，可关闭。</string>
     <string name="item_gesture_replace_previous_favorite">将「上一首」替换为「喜爱 / 取消喜爱」</string>
     <string name="item_gesture_replace_previous_favorite_summary">开启后，状态栏歌词手势与控制面板中的「上一首」改为切换喜爱状态。</string>
-    <string name="item_favorite_voice_announce">点击喜爱时语音播报</string>
-    <string name="item_favorite_voice_announce_summary">喜爱或取消喜爱歌曲时，使用报幕语音播报提示文字。</string>
-    <string name="item_favorite_voice_added_text">喜爱播报文字</string>
-    <string name="dialog_summary_favorite_voice_added_text">收藏歌曲时播报的语音文字，留空恢复默认「已收藏」。</string>
-    <string name="item_favorite_voice_removed_text">取消喜爱播报文字</string>
-    <string name="dialog_summary_favorite_voice_removed_text">取消收藏歌曲时播报的语音文字，留空恢复默认「已取消收藏」。</string>
-    <string name="item_favorite_voice_volume">喜爱播报音量</string>
-    <string name="item_favorite_voice_volume_summary">调节喜爱 / 取消喜爱语音播报的相对音量，0% 时不播报。</string>
+    <string name="item_lockscreen_favorite">锁屏爱心按钮</string>
+    <string name="item_lockscreen_favorite_summary">在兼容的锁屏媒体卡片上显示词幕的爱心按钮。</string>
     <string name="item_base_width_in_landscape">宽度（横屏模式下）</string>
     <string name="dialog_summary_base_width_in_landscape">控制歌词视图在横屏模式下可使用的最大宽度。</string>
     <string name="item_base_width_color_os_capsule_in_landscape">宽度（流体云&amp;横屏模式下）</string>

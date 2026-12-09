@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -25,6 +26,7 @@ import io.github.proify.lyricon.xposed.systemui.hook.OplusMediaFavoriteHooker.Fa
 import io.github.proify.lyricon.xposed.systemui.hook.OplusMediaFavoriteHooker.currentTrack
 import io.github.proify.lyricon.xposed.systemui.hook.OplusMediaFavoriteHooker.isFavoriteAction
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricDataHub
+import io.github.proify.lyricon.xposed.systemui.lyric.LyricPrefs
 import java.lang.ref.WeakReference
 import java.lang.reflect.Executable
 import java.util.WeakHashMap
@@ -37,11 +39,13 @@ internal object OplusLockscreenMediaFavoriteHooker {
     private const val SECTION = "$PLUGIN.shared.template.section.media."
     private const val MODEL = "$PLUGIN.shared.data.media.model."
     private const val NEUTRON_PLAYER = "com.neutroncode.mp"
+    private const val NEUTRON_HEART_VIEW_TAG = "io.github.neutronlyrichook.lockscreen.heart"
     private const val TRANSLATION_ID = "io.github.andrealtb.lockscreenlyrics.action.TOGGLE_TRANSLATION"
     private const val TRANSLATION_ON = "翻译：开启"
     private const val TRANSLATION_OFF = "翻译：关闭"
     private val main = Handler(Looper.getMainLooper())
     private val installed = WeakHashMap<ClassLoader, Boolean>()
+    private var cards: Cards? = null
     @Volatile private var mediaPluginLoader: ClassLoader? = null
 
     fun initialize(module: XposedModule, loader: ClassLoader, context: Context) {
@@ -88,8 +92,13 @@ internal object OplusLockscreenMediaFavoriteHooker {
             }
             installPlugin(module, loader, bridge)
             ScreenStateMonitor.addListener(bridge)
+            cards = bridge
             Log.i(TAG, "Lockscreen media session hooks installed")
         }.onFailure { Log.w(TAG, "Cannot install lockscreen media session hooks", it) }
+    }
+
+    fun onPreferenceChanged() {
+        cards?.setEnabled(LyricPrefs.lockscreenFavoriteEnabled)
     }
 
     private fun installPlugin(module: XposedModule, loader: ClassLoader, cards: Cards) {
@@ -214,7 +223,8 @@ internal object OplusLockscreenMediaFavoriteHooker {
     private class Cards(private val context: Context) : ScreenStateMonitor.ScreenStateListener {
         private var showing = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         private var screenOn = ScreenStateMonitor.state == ScreenStateMonitor.ScreenState.ON
-        private val active get() = showing && screenOn
+        private var enabled = LyricPrefs.lockscreenFavoriteEnabled
+        private val active get() = enabled && showing && screenOn
         private val sessions = mutableMapOf<String, Session>()
         private val holders = WeakHashMap<Any, WeakReference<Binding>>()
         private val leftActions = WeakHashMap<View, WeakReference<Binding>>()
@@ -268,10 +278,20 @@ internal object OplusLockscreenMediaFavoriteHooker {
         override fun onScreenOff() = onMain { setActiveState(showing, false) }
         override fun onScreenUnlocked() = onMain { setActiveState(false, true) }
 
+        fun setEnabled(value: Boolean) {
+            val wasActive = active
+            enabled = value
+            refreshIfActiveChanged(wasActive)
+        }
+
         private fun setActiveState(newShowing: Boolean, newScreenOn: Boolean) {
             val wasActive = active
             showing = newShowing
             screenOn = newScreenOn
+            refreshIfActiveChanged(wasActive)
+        }
+
+        private fun refreshIfActiveChanged(wasActive: Boolean) {
             if (wasActive == active) return
             holders.values.forEach { it.get()?.refresh(readCard = active) }
         }
@@ -299,6 +319,16 @@ internal object OplusLockscreenMediaFavoriteHooker {
             private var pressedSelection: Selection? = null
             private var controller: MediaController? = null
             private var pendingController: MediaController? = null
+            private var layoutObserver: ViewTreeObserver? = null
+            private var neutronOwnsSlot = false
+            private val watchSlot = ViewTreeObserver.OnPreDrawListener {
+                val owned = active && hasNeutronHeart()
+                if (owned != neutronOwnsSlot) {
+                    neutronOwnsSlot = owned
+                    if (owned) clear() else queueRefresh()
+                }
+                true
+            }
             private var refreshQueued = false
             private val retrySelection = Runnable { refresh(readCard = true) }
             private val refreshBinding = Runnable {
@@ -318,9 +348,15 @@ internal object OplusLockscreenMediaFavoriteHooker {
                 if (cover.isAttachedToWindow) onViewAttachedToWindow(cover)
             }
 
-            override fun onViewAttachedToWindow(v: View) = refresh(readCard = true)
+            override fun onViewAttachedToWindow(v: View) {
+                layoutObserver = cover.viewTreeObserver.also { it.addOnPreDrawListener(watchSlot) }
+                refresh(readCard = true)
+            }
 
             override fun onViewDetachedFromWindow(v: View) {
+                layoutObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(watchSlot)
+                layoutObserver = null
+                neutronOwnsSlot = false
                 cancelRefresh()
                 stopWaitingForMetadata()
                 clear()
@@ -359,13 +395,16 @@ internal object OplusLockscreenMediaFavoriteHooker {
             private fun hasNativeHeart(media: MediaController): Boolean =
                 media.playbackState?.customActions.orEmpty().any { isFavoriteAction(it.action, it.name.toString()) }
 
+            private fun hasNeutronHeart(): Boolean = card?.player == NEUTRON_PLAYER &&
+                (controls.left.parent as? FrameLayout)?.findViewWithTag<View>(NEUTRON_HEART_VIEW_TAG) != null
+
             private fun stopWaitingForMetadata() {
                 pendingController?.unregisterCallback(pendingMetadata)
                 pendingController = null
             }
 
             private fun select(): Selection? {
-                val card = card?.takeUnless { it.hasHeart }
+                val card = card?.takeUnless { it.hasHeart || hasNeutronHeart() }
                 val source = card?.let(::find)
                 if (card == null || source == null) {
                     stopWaitingForMetadata()
@@ -422,6 +461,7 @@ internal object OplusLockscreenMediaFavoriteHooker {
             }
 
             fun onActionBound(clickBound: Boolean) {
+                if (hasNeutronHeart()) return clear()
                 if ((clickBound || selection == null) && card?.hasHeart != true) queueRefresh()
                 val heart = button ?: return
                 val bound = selection ?: return

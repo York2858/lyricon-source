@@ -9,29 +9,23 @@ package io.github.proify.lyricon.app.activity.lyric
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.proify.lyricon.app.R
 import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs
 import io.github.proify.lyricon.app.compose.AppToolBarListContainer
@@ -43,19 +37,14 @@ import io.github.proify.lyricon.app.compose.preference.PreferenceValueDisplay
 import io.github.proify.lyricon.app.compose.preference.RectInputPreference
 import io.github.proify.lyricon.app.compose.preference.StringInputPreference
 import io.github.proify.lyricon.app.compose.preference.rememberBooleanPreference
-import io.github.proify.lyricon.app.compose.preference.rememberIntPreference
 import io.github.proify.lyricon.app.compose.preference.rememberStringPreference
 import io.github.proify.lyricon.app.util.LyricPrefs
 import io.github.proify.lyricon.app.util.Utils
 import io.github.proify.lyricon.app.util.editCommit
 import io.github.proify.lyricon.lyric.style.BasicStyle
-import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -460,6 +449,23 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
                         title = stringResource(R.string.item_base_lockscreen_hidden),
                     )
 
+                    if (!isFloatingStyleMode) {
+                        var lockscreenFavoriteEnabled by rememberBooleanPreference(
+                            preferences,
+                            LyricGesturePrefs.KEY_LOCKSCREEN_FAVORITE_ENABLED,
+                            LyricGesturePrefs.DEFAULT_LOCKSCREEN_FAVORITE_ENABLED,
+                        )
+                        SwitchPreference(
+                            checked = lockscreenFavoriteEnabled,
+                            onCheckedChange = { lockscreenFavoriteEnabled = it },
+                            startAction = {
+                                IconActions(painterResource(R.drawable.halcyon_favorite))
+                            },
+                            title = stringResource(R.string.item_lockscreen_favorite),
+                            summary = stringResource(R.string.item_lockscreen_favorite_summary),
+                        )
+                    }
+
                     HideWhenNoLyric()
                     HideWhenNoUpdate()
                     HideWhenKeywords()
@@ -555,49 +561,6 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
                             title = stringResource(R.string.item_gesture_replace_previous_favorite),
                             summary = stringResource(R.string.item_gesture_replace_previous_favorite_summary),
                         )
-
-                        var favoriteVoiceAnnounce by rememberBooleanPreference(
-                            preferences,
-                            LyricGesturePrefs.KEY_FAVORITE_VOICE_ANNOUNCE,
-                            LyricGesturePrefs.DEFAULT_FAVORITE_VOICE_ANNOUNCE
-                        )
-                        SwitchPreference(
-                            checked = favoriteVoiceAnnounce,
-                            onCheckedChange = { favoriteVoiceAnnounce = it },
-                            startAction = {
-                                IconActions(painterResource(R.drawable.ic_music_note))
-                            },
-                            title = stringResource(R.string.item_favorite_voice_announce),
-                            summary = stringResource(R.string.item_favorite_voice_announce_summary),
-                        )
-
-                        StringInputPreference(
-                            preferences = preferences,
-                            key = LyricGesturePrefs.KEY_FAVORITE_VOICE_ADDED_TEXT,
-                            title = stringResource(R.string.item_favorite_voice_added_text),
-                            defaultValue = LyricGesturePrefs.DEFAULT_FAVORITE_VOICE_ADDED_TEXT,
-                            dialogSummary = stringResource(R.string.dialog_summary_favorite_voice_added_text),
-                            maxLines = 2,
-                            enabled = favoriteVoiceAnnounce,
-                            startAction = {
-                                IconActions(painterResource(R.drawable.halcyon_favorite))
-                            },
-                        )
-
-                        StringInputPreference(
-                            preferences = preferences,
-                            key = LyricGesturePrefs.KEY_FAVORITE_VOICE_REMOVED_TEXT,
-                            title = stringResource(R.string.item_favorite_voice_removed_text),
-                            defaultValue = LyricGesturePrefs.DEFAULT_FAVORITE_VOICE_REMOVED_TEXT,
-                            dialogSummary = stringResource(R.string.dialog_summary_favorite_voice_removed_text),
-                            maxLines = 2,
-                            enabled = favoriteVoiceAnnounce,
-                            startAction = {
-                                IconActions(painterResource(R.drawable.halcyon_favorite))
-                            },
-                        )
-
-                        FavoriteVoiceVolumeSlider(enabled = favoriteVoiceAnnounce)
                     }
                 }
             }
@@ -828,67 +791,6 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
         )
     }
 
-    @Composable
-    private fun FavoriteVoiceVolumeSlider(enabled: Boolean) {
-        var savedVolume by rememberIntPreference(
-            preferences,
-            LyricGesturePrefs.KEY_FAVORITE_VOICE_VOLUME,
-            LyricGesturePrefs.DEFAULT_FAVORITE_VOICE_VOLUME,
-        )
-        val clampedSaved = savedVolume.coerceIn(0, 100)
-        var sliderValue by remember(clampedSaved) {
-            mutableFloatStateOf(clampedSaved.toFloat())
-        }
-        val displayPercent = sliderValue.roundToInt().coerceIn(0, 100)
-        val titleColors = BasicComponentDefaults.titleColor()
-        val summaryColors = BasicComponentDefaults.summaryColor()
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.item_favorite_voice_volume),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = titleColors.color(enabled),
-                )
-                Text(
-                    text = "$displayPercent%",
-                    fontSize = 14.sp,
-                    color = if (enabled) MiuixTheme.colorScheme.primary else summaryColors.color(false),
-                )
-            }
-            Text(
-                text = stringResource(R.string.item_favorite_voice_volume_summary),
-                fontSize = 14.sp,
-                color = summaryColors.color(enabled),
-            )
-            Slider(
-                value = sliderValue,
-                onValueChange = { raw ->
-                    sliderValue = raw.roundToInt().coerceIn(0, 100).toFloat()
-                },
-                onValueChangeFinished = {
-                    val next = sliderValue.roundToInt().coerceIn(0, 100)
-                    if (next != savedVolume) {
-                        savedVolume = next
-                    }
-                    LyricPrefs.scheduleFloatingStyleNotify()
-                },
-                enabled = enabled,
-                valueRange = 0f..100f,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
 
     @Preview(showBackground = true)
     @Composable
