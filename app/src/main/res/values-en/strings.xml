@@ -194,6 +194,7 @@
     <string name="item_translation_frequency_penalty">Frequency penalty</string>
     <string name="item_translation_model_api_key_not_set">API key is not configured</string>
     <string name="item_translation_model_empty">No available models found</string>
+    <string name="item_translation_model_local_network_denied">Local network access is required to reach a LAN model server. Allow local network access for Lyricon in system settings.</string>
     <string name="item_translation_model_fetch">Fetch models</string>
     <string name="item_translation_model_fetching">Fetching…</string>
     <string name="item_translation_model_list_title">Models provided by the API</string>

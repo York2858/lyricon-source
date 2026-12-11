@@ -190,6 +190,7 @@
     <string name="item_translation_frequency_penalty">頻率懲罰</string>
     <string name="item_translation_model_api_key_not_set">API 金鑰未設定</string>
     <string name="item_translation_model_empty">未找到可用模型</string>
+    <string name="item_translation_model_local_network_denied">需要允許存取本機網路才能連線區域網路模型位址，請在系統設定中為詞幕開啟「本機網路」權限</string>
     <string name="item_translation_model_fetch">取得模型</string>
     <string name="item_translation_model_fetching">取得中…</string>
     <string name="item_translation_model_list_title">介面提供的模型</string>

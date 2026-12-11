@@ -7,6 +7,8 @@
 package io.github.proify.lyricon.app.activity.lyric
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
@@ -37,6 +40,7 @@ import io.github.proify.lyricon.app.compose.IconActions
 import io.github.proify.lyricon.app.compose.custom.miuix.preference.CheckboxPreference
 import io.github.proify.lyricon.app.compose.preference.DoubleInputPreference
 import io.github.proify.lyricon.app.compose.preference.StringInputPreference
+import io.github.proify.lyricon.app.util.LocalNetworkAccess
 import io.github.proify.lyricon.app.util.LyricPrefs
 import io.github.proify.lyricon.lyric.ai.core.AiConfig
 import io.github.proify.lyricon.lyric.ai.core.AiProfile
@@ -338,7 +342,10 @@ private fun AiConfigEditModelPreference(
     var hasFetched by remember { mutableStateOf(false) }
     val apiKeyNotSet = stringResource(R.string.item_translation_model_api_key_not_set)
     val noModels = stringResource(R.string.item_translation_model_empty)
+    val localNetworkDenied = stringResource(R.string.item_translation_model_local_network_denied)
     val unknown = stringResource(R.string.unknown)
+    val context = LocalContext.current
+    var pendingFetchAfterPermission by remember { mutableStateOf(false) }
 
     fun loadModels() {
         if (isLoading) return
@@ -368,9 +375,32 @@ private fun AiConfigEditModelPreference(
         }
     }
 
+    val localNetworkPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val resumeFetch = pendingFetchAfterPermission
+        pendingFetchAfterPermission = false
+        if (granted) {
+            if (resumeFetch) loadModels()
+        } else {
+            error = localNetworkDenied
+            hasFetched = true
+        }
+    }
+
+    /** Android 17 起连接局域网前先申请 ACCESS_LOCAL_NETWORK，授权后再拉取模型。 */
+    fun loadModelsWithLocalNetwork() {
+        if (LocalNetworkAccess.needsRequestFor(context, config.baseUrl)) {
+            pendingFetchAfterPermission = true
+            localNetworkPermission.launch(LocalNetworkAccess.PERMISSION)
+        } else {
+            loadModels()
+        }
+    }
+
     fun openModelSheet(fetch: Boolean) {
         showSheet = true
-        if (fetch || !hasFetched) loadModels()
+        if (fetch || !hasFetched) loadModelsWithLocalNetwork()
     }
 
     StringInputPreference(
@@ -415,7 +445,7 @@ private fun AiConfigEditModelPreference(
                             if (isLoading) R.string.item_translation_model_fetching
                             else R.string.item_translation_model_fetch
                         ),
-                        onClick = { loadModels() },
+                        onClick = { loadModelsWithLocalNetwork() },
                     )
                     Spacer(Modifier.weight(1f))
                     if (models.isNotEmpty()) {
