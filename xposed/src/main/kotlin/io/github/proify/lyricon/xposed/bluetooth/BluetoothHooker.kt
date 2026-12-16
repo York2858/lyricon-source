@@ -10,6 +10,7 @@ import android.app.Application
 import android.content.Intent
 import android.content.SharedPreferences
 import io.github.proify.lyricon.app.bridge.AppBridge
+import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs.PreviousSource
 import io.github.proify.lyricon.common.PackageNames
 import io.github.proify.lyricon.xposed.hook.MediaPreviousHook
 import io.github.proify.lyricon.xposed.hook.PackageHooker
@@ -45,10 +46,7 @@ object BluetoothHooker : PackageHooker() {
             YLog.error(TAG, "Failed to read remote prefs from bluetooth", it)
         }.getOrNull()?.also { basePrefs = it }
 
-        return prefs?.getBoolean(
-            AppBridge.LyricGesturePrefs.KEY_REPLACE_PREVIOUS_WITH_FAVORITE,
-            AppBridge.LyricGesturePrefs.DEFAULT_REPLACE_PREVIOUS_WITH_FAVORITE,
-        ) == true
+        return prefs != null && AppBridge.LyricGesturePrefs.replacesPrevious(prefs, PreviousSource.BLUETOOTH)
     }
 
     private fun dispatchToggleFavoriteBroadcast(application: Application) {

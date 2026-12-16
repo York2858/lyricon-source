@@ -9,8 +9,10 @@ package io.github.proify.lyricon.xposed.systemui.lyric
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
-import android.view.Gravity
+import android.hardware.input.InputManager
+import android.os.Build
 import android.view.View
+import android.view.Gravity
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -26,7 +28,6 @@ import io.github.proify.lyricon.lyric.style.TextStyle
 import io.github.proify.lyricon.statusbarlyric.StatusBarLyric
 import io.github.proify.lyricon.statusbarlyric.StatusColor
 import io.github.proify.lyricon.xposed.logger.YLog
-import io.github.proify.lyricon.xposed.systemui.lyric.control.LyricControlPopup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,8 +58,6 @@ object FloatingLyricController : ScreenStateMonitor.ScreenStateListener {
     private var coverColorPaletteResult: ColorPaletteResult? = null
 
     private var _lyricView: StatusBarLyric? = null
-    private var controlHandle: FloatingLyricHandle? = null
-    private var controlAttached = false
 
     private val lyricView: StatusBarLyric?
         get() {
@@ -84,7 +83,7 @@ object FloatingLyricController : ScreenStateMonitor.ScreenStateListener {
             windowManager = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         }
         if (layoutParams == null) {
-            layoutParams = buildLayoutParams(lyricStyle)
+            layoutParams = buildLayoutParams(appCtx, lyricStyle)
         }
         ScreenStateMonitor.addListener(this)
         updateLyricStyle(lyricStyle)
@@ -181,87 +180,10 @@ object FloatingLyricController : ScreenStateMonitor.ScreenStateListener {
             if (floatingLyricEnabled && lyricWindow == null) {
                 val wm = windowManager ?: return
                 val params = layoutParams ?: return
-                lyricWindow = FloatingLyricWindow(wm, view, params, ::syncControlWindow)
+                lyricWindow = FloatingLyricWindow(wm, view, params)
             }
             lyricWindow?.setEnabled(floatingLyricEnabled)
         }.onFailure { YLog.error(TAG, "Set floating lyric window enabled=$floatingLyricEnabled failed", it) }
-        syncControlWindow()
-    }
-
-    private fun controlAnchor(): View? {
-        val style = currentLyricStyle ?: return null
-        val view = _lyricView ?: return null
-        if (!floatingLyricEnabled || !style.basicStyle.floatingControlEnabled ||
-            !LyricPrefs.gestureEnabled || view.isSleepMode || view.isHideOnLockScreen() ||
-            view.windowVisibility != View.VISIBLE || !view.isShown
-        ) return null
-
-        return view.logoView.takeIf { it.isShown && it.width > 0 && it.height > 0 }
-            ?: view.textView.takeIf { it.isShown && it.width > 0 && it.height > 0 }
-    }
-
-    private val controlLocation = IntArray(2)
-
-    private fun syncControlWindow() {
-        val context = appContext ?: return
-        val wm = windowManager ?: return
-        val anchor = controlAnchor()
-        if (anchor == null) {
-            controlHandle?.let { handle ->
-                LyricControlPopup.dismissIfOwnedBy(handle)
-                handle.visibility = View.GONE
-                if (controlAttached) {
-                    runCatching { wm.removeViewImmediate(handle) }
-                        .onSuccess { controlAttached = false }
-                        .onFailure { YLog.error(TAG, "Remove floating control failed", it) }
-                }
-            }
-            return
-        }
-        val handle = controlHandle ?: FloatingLyricHandle(
-            context,
-            isControlEnabled = { controlAnchor() != null },
-            configurationChanged = { syncControlWindow() }
-        ).also { controlHandle = it }
-        handle.visibility = View.VISIBLE
-        anchor.getLocationOnScreen(controlLocation)
-        val screenWidth = context.resources.displayMetrics.widthPixels
-        val screenHeight = context.resources.displayMetrics.heightPixels
-        // Without a logo, keep a small touch target over the middle of the lyrics.
-        val minimumSize = 48.dp
-        val isLogo = anchor === _lyricView?.logoView
-        val touchWidth = if (isLogo) maxOf(anchor.width, minimumSize) else minimumSize
-        val touchHeight = if (isLogo) maxOf(anchor.height, minimumSize) else minimumSize
-        val touchX = (controlLocation[0] + (anchor.width - touchWidth) / 2)
-            .coerceIn(0, (screenWidth - touchWidth).coerceAtLeast(0))
-        val touchY = (controlLocation[1] + (anchor.height - touchHeight) / 2)
-            .coerceIn(0, (screenHeight - touchHeight).coerceAtLeast(0))
-
-        val previous = handle.layoutParams as? WindowManager.LayoutParams
-        if (controlAttached && previous?.x == touchX && previous.y == touchY &&
-            previous.width == touchWidth && previous.height == touchHeight
-        ) return
-
-        val params = WindowManager.LayoutParams().apply {
-            type = WINDOW_TYPE_APPLICATION_OVERLAY
-            format = PixelFormat.TRANSLUCENT
-            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-            width = touchWidth
-            height = touchHeight
-            gravity = Gravity.TOP or Gravity.LEFT
-            x = touchX
-            y = touchY
-            title = "Lyricon floating control"
-        }
-        runCatching {
-            if (controlAttached) wm.updateViewLayout(handle, params)
-            else {
-                wm.addView(handle, params)
-                controlAttached = true
-            }
-        }.onFailure { YLog.error(TAG, "Update floating control failed", it) }
     }
 
     private fun shouldUseCoverTextColor(style: LyricStyle): Boolean {
@@ -318,11 +240,16 @@ object FloatingLyricController : ScreenStateMonitor.ScreenStateListener {
         view.setStatusBarColor(statusColor)
     }
 
-    private fun buildLayoutParams(style: LyricStyle): WindowManager.LayoutParams {
+    private fun buildLayoutParams(context: Context, style: LyricStyle): WindowManager.LayoutParams {
         return WindowManager.LayoutParams().apply {
-            type = WINDOW_TYPE_APPLICATION_OVERLAY
+            type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             format = PixelFormat.TRANSLUCENT
             flags = WINDOW_FLAGS
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Keep the overlay below Android's touch-obscuring opacity limit.
+                alpha = context.getSystemService(InputManager::class.java)
+                    ?.maximumObscuringOpacityForTouch ?: 0.8f
+            }
             title = "Lyricon floating lyrics"
             width = resolveFloatingWindowWidth(style)
             height = WindowManager.LayoutParams.WRAP_CONTENT
@@ -379,13 +306,9 @@ object FloatingLyricController : ScreenStateMonitor.ScreenStateListener {
         syncVisibilityByMode()
     }
 
-    /** `WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY` */
-    private const val WINDOW_TYPE_APPLICATION_OVERLAY = 2038
-
-    /**
-     * FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN
-     */
-    private const val WINDOW_FLAGS = 312
+    private const val WINDOW_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
 
 }
 
@@ -393,9 +316,9 @@ internal class FloatingLyricWindow(
     private val manager: WindowManager,
     private val lyric: StatusBarLyric,
     private val params: WindowManager.LayoutParams,
-    private val onLayout: () -> Unit
+    private val onLayout: (() -> Unit)? = null
 ) {
-    private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { onLayout() }
+    private val layoutListener = onLayout?.let { ViewTreeObserver.OnGlobalLayoutListener(it) }
     private val host = FrameLayout(lyric.context).apply {
         // Keep window visibility independent of the lyric so a hidden line can make it visible again.
         addView(lyric, FrameLayout.LayoutParams(
@@ -413,9 +336,9 @@ internal class FloatingLyricWindow(
         if (shouldAttach) {
             manager.addView(host, params)
             added = true
-            host.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+            layoutListener?.let { host.viewTreeObserver.addOnGlobalLayoutListener(it) }
         } else {
-            host.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+            layoutListener?.let { host.viewTreeObserver.removeOnGlobalLayoutListener(it) }
             manager.removeViewImmediate(host)
             added = false
         }

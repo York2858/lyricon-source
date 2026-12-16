@@ -92,6 +92,7 @@ object AppBridge {
         const val ACTION_TOGGLE_LYRICS: Int = 6
         const val ACTION_OPEN_LYRICO_RECOGNITION: Int = 7
         const val ACTION_TOGGLE_FAVORITE: Int = 8
+        const val ACTION_OPEN_SYSTEM_MEDIA: Int = 9
 
         /** 将手势与控制面板中的「上一首」替换为「喜爱 / 取消喜爱」 */
         const val KEY_REPLACE_PREVIOUS_WITH_FAVORITE: String =
@@ -121,6 +122,27 @@ object AppBridge {
         const val DEFAULT_ENABLED: Boolean = true
         const val DEFAULT_HAPTIC: Boolean = true
         const val DEFAULT_REPLACE_PREVIOUS_WITH_FAVORITE: Boolean = false
+
+        enum class PreviousSource(suffix: String) {
+            STATUS_BAR("status_bar"),
+            LYRIC_PANEL("lyric_panel"),
+            IMMERSIVE("immersive"),
+            CONTROL_CENTER("control_center"),
+            LOCKSCREEN("lockscreen"),
+            LOCKSCREEN_LIVE_ALERT("lockscreen_live_alert"),
+            LIVE_ALERT("live_alert"),
+            BLUETOOTH("bluetooth"),
+            ;
+
+            val preferenceKey: String = "${KEY_REPLACE_PREVIOUS_WITH_FAVORITE}_$suffix"
+        }
+
+        fun previousFavoriteDefault(preferences: android.content.SharedPreferences): Boolean =
+            preferences.getBoolean(KEY_REPLACE_PREVIOUS_WITH_FAVORITE, DEFAULT_REPLACE_PREVIOUS_WITH_FAVORITE)
+
+        fun replacesPrevious(preferences: android.content.SharedPreferences, source: PreviousSource): Boolean =
+            preferences.getBoolean(source.preferenceKey, previousFavoriteDefault(preferences))
+
         const val DEFAULT_FAVORITE_VOICE_ANNOUNCE: Boolean = true
         const val DEFAULT_FAVORITE_VOICE_ADDED_TEXT: String = "已收藏"
         const val DEFAULT_FAVORITE_VOICE_REMOVED_TEXT: String = "已取消收藏"

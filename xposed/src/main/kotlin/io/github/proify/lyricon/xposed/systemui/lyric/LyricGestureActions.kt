@@ -5,6 +5,7 @@
  */
 package io.github.proify.lyricon.xposed.systemui.lyric
 
+import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs.PreviousSource
 import android.content.Intent
 import android.util.Log
 import android.view.View
@@ -13,11 +14,12 @@ import io.github.proify.lyricon.app.bridge.AppBridgeConstants
 import io.github.proify.lyricon.common.PackageNames
 import io.github.proify.lyricon.statusbarlyric.StatusBarLyric.GestureType
 import io.github.proify.lyricon.xposed.logger.YLog
+import io.github.proify.lyricon.xposed.systemui.hook.OplusCapsuleHooker
 import io.github.proify.lyricon.xposed.systemui.lyric.control.LyricControlPopup
 
-/** One action mapping shared by status bar lyrics and the floating control dot. */
+/** One action mapping shared by status bar lyric gesture handlers. */
 internal object LyricGestureActions {
-    fun dispatch(gesture: GestureType, anchor: View, allowControlPanel: Boolean = true) {
+    fun dispatch(gesture: GestureType, anchor: View) {
         if (!LyricPrefs.gestureEnabled) return
         val (key, default) = when (gesture) {
             GestureType.TAP -> LyricGesturePrefs.KEY_TAP to LyricGesturePrefs.DEFAULT_TAP
@@ -32,17 +34,17 @@ internal object LyricGestureActions {
                 LyricGesturePrefs.ACTION_NONE -> Unit
                 LyricGesturePrefs.ACTION_TOGGLE_PLAY -> PlaybackControl.togglePlay()
                 LyricGesturePrefs.ACTION_PREVIOUS ->
-                    if (LyricPrefs.replacePreviousWithFavorite) FavoriteVoiceAnnouncer.toggleCurrent(anchor.context)
+                    if (LyricPrefs.replacesPrevious(PreviousSource.STATUS_BAR)) FavoriteVoiceAnnouncer.toggleCurrent(anchor.context)
                     else PlaybackControl.previous()
                 LyricGesturePrefs.ACTION_NEXT -> PlaybackControl.next()
-                LyricGesturePrefs.ACTION_OPEN_CONTROL ->
-                    if (allowControlPanel) LyricControlPopup.show(anchor)
+                LyricGesturePrefs.ACTION_OPEN_CONTROL -> LyricControlPopup.show(anchor)
                 LyricGesturePrefs.ACTION_OPEN_LYRICO_RECOGNITION -> LyricoRecognitionLauncher.launch(anchor.context)
                 LyricGesturePrefs.ACTION_SWITCH_LYRIC_MODE -> FloatingLyricController.toggleLyricDisplayMode()
                 LyricGesturePrefs.ACTION_TOGGLE_LYRICS -> anchor.context.sendBroadcast(
                     Intent(AppBridgeConstants.ACTION_TOGGLE_LYRICS)
                         .setClassName(PackageNames.APPLICATION, AppBridgeConstants.LYRIC_GESTURE_RECEIVER)
                 )
+                LyricGesturePrefs.ACTION_OPEN_SYSTEM_MEDIA -> OplusCapsuleHooker.openMediaPanel(anchor)
                 LyricGesturePrefs.ACTION_TOGGLE_FAVORITE -> FavoriteVoiceAnnouncer.toggleCurrent(anchor.context)
             }
         }.onFailure { YLog.error("LyricGestureActions", "Gesture action failed", it) }

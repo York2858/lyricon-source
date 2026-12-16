@@ -6,6 +6,7 @@
 
 package io.github.proify.lyricon.xposed.systemui.lyric.control
 
+import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs.PreviousSource
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.media.MediaMetadata
@@ -120,7 +121,7 @@ object LyricControlPopup : ActivePlayerListener, NotificationCoverHelper.OnCover
      */
     private val actionListener = object : LyricControlPanel.ActionListener {
         override fun onPrevious() {
-            if (LyricPrefs.replacePreviousWithFavorite) {
+            if (LyricPrefs.replacesPrevious(PreviousSource.LYRIC_PANEL)) {
                 val target = panel ?: anchorView ?: return
                 onFavorite(target)
             } else {

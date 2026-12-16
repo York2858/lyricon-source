@@ -28,6 +28,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.proify.lyricon.app.R
 import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs
+import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs.PreviousSource
 import io.github.proify.lyricon.app.compose.AppToolBarListContainer
 import io.github.proify.lyricon.app.compose.IconActions
 import io.github.proify.lyricon.app.compose.color
@@ -418,21 +419,6 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
                             },
                             title = stringResource(R.string.item_base_manual_floating_lyric),
                         )
-
-                        var floatingControlEnabled by rememberBooleanPreference(
-                            preferences,
-                            BasicStyle.KEY_FLOATING_CONTROL_ENABLED,
-                            BasicStyle.Defaults.FLOATING_CONTROL_ENABLED
-                        )
-                        SwitchPreference(
-                            checked = floatingControlEnabled,
-                            onCheckedChange = { floatingControlEnabled = it },
-                            startAction = {
-                                IconActions(painterResource(R.drawable.ic_view_stream))
-                            },
-                            title = stringResource(R.string.item_floating_control),
-                            summary = stringResource(R.string.item_floating_control_summary),
-                        )
                     }
 
                     var isHideOnLockScreenEnabled by rememberBooleanPreference(
@@ -546,21 +532,13 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
                             title = stringResource(R.string.item_gesture_long_press),
                             iconRes = R.drawable.ic_gesture_long_press
                         )
+                    }
+                }
 
-                        var replacePreviousWithFavorite by rememberBooleanPreference(
-                            preferences,
-                            LyricGesturePrefs.KEY_REPLACE_PREVIOUS_WITH_FAVORITE,
-                            LyricGesturePrefs.DEFAULT_REPLACE_PREVIOUS_WITH_FAVORITE
-                        )
-                        SwitchPreference(
-                            checked = replacePreviousWithFavorite,
-                            onCheckedChange = { replacePreviousWithFavorite = it },
-                            startAction = {
-                                IconActions(painterResource(R.drawable.halcyon_favorite))
-                            },
-                            title = stringResource(R.string.item_gesture_replace_previous_favorite),
-                            summary = stringResource(R.string.item_gesture_replace_previous_favorite_summary),
-                        )
+                item("previous_favorite") {
+                    SmallTitle(text = stringResource(R.string.item_gesture_replace_previous_favorite))
+                    Card {
+                        PreviousFavoriteSwitches()
                     }
                 }
             }
@@ -568,6 +546,29 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
             item("bottom_spacer") {
                 Spacer(Modifier.height(16.dp))
             }
+        }
+    }
+
+    @Composable
+    private fun PreviousFavoriteSwitches() {
+        val titles = mapOf(
+            PreviousSource.STATUS_BAR to R.string.previous_favorite_status_bar,
+            PreviousSource.LYRIC_PANEL to R.string.previous_favorite_lyric_panel,
+            PreviousSource.IMMERSIVE to R.string.previous_favorite_immersive,
+            PreviousSource.CONTROL_CENTER to R.string.previous_favorite_control_center,
+            PreviousSource.LOCKSCREEN to R.string.previous_favorite_lockscreen,
+            PreviousSource.LOCKSCREEN_LIVE_ALERT to R.string.previous_favorite_lockscreen_live_alert,
+            PreviousSource.LIVE_ALERT to R.string.previous_favorite_live_alert,
+            PreviousSource.BLUETOOTH to R.string.previous_favorite_bluetooth,
+        )
+        val default = LyricGesturePrefs.previousFavoriteDefault(preferences)
+        for ((source, title) in titles) {
+            var enabled by rememberBooleanPreference(preferences, source.preferenceKey, default)
+            SwitchPreference(
+                checked = enabled,
+                onCheckedChange = { enabled = it },
+                title = stringResource(title),
+            )
         }
     }
 
@@ -591,7 +592,8 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
             LyricGesturePrefs.ACTION_SWITCH_LYRIC_MODE,
             LyricGesturePrefs.ACTION_TOGGLE_LYRICS,
             LyricGesturePrefs.ACTION_OPEN_LYRICO_RECOGNITION,
-            LyricGesturePrefs.ACTION_TOGGLE_FAVORITE
+            LyricGesturePrefs.ACTION_TOGGLE_FAVORITE,
+            LyricGesturePrefs.ACTION_OPEN_SYSTEM_MEDIA
         )
 
         val optionItems = listOf(
@@ -604,6 +606,7 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
             DropdownItem(title = stringResource(R.string.option_gesture_toggle_lyrics)),
             DropdownItem(title = stringResource(R.string.option_gesture_open_lyrico_recognition)),
             DropdownItem(title = stringResource(R.string.option_gesture_toggle_favorite)),
+            DropdownItem(title = stringResource(R.string.option_gesture_open_system_media)),
         )
 
         val current = preferences.getInt(key, default)

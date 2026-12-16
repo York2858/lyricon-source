@@ -12,6 +12,7 @@ import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import androidx.core.view.allViews
 import androidx.core.view.isVisible
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
@@ -33,6 +34,11 @@ import java.util.concurrent.CopyOnWriteArrayList
  *    「显示」事件立即生效并取消待执行的隐藏。
  */
 object OplusCapsuleHooker {
+    private const val SEEDLING_CAPSULE_CONTAINER =
+        "com.oplus.systemui.plugins.seedling.capsule.ui.view.CapsuleContainer"
+
+    private val mediaServiceIds = setOf("268451910", "268451911", "268452006")
+
     private val listeners = CopyOnWriteArrayList<CapsuleStateChangeListener>()
 
     var isShowing: Boolean = false
@@ -73,6 +79,28 @@ object OplusCapsuleHooker {
                     return null
                 }
             })
+    }
+
+    fun openMediaPanel(anchor: View) {
+        for (container in anchor.rootView.allViews) {
+            if (container.javaClass.name != SEEDLING_CAPSULE_CONTAINER) continue
+
+            val viewModelField = container.javaClass.getDeclaredField("n").apply { isAccessible = true }
+            val viewModel = viewModelField.get(container) ?: continue
+            val viewModelType = viewModelField.type
+            // ColorOS keeps card models in this cache even when the capsule view is hidden.
+            val models = viewModelType.getDeclaredField("r").apply { isAccessible = true }
+                .get(viewModel) as? Map<*, *> ?: continue
+            val mediaKey = models.keys.filterIsInstance<String>().firstOrNull { key ->
+                val parts = key.split('|')
+                parts.getOrNull(1) == "com.android.systemui" &&
+                    parts.getOrNull(2) in mediaServiceIds
+            } ?: continue
+
+            // Use the native expansion path, which selects the card by key and opens it.
+            viewModelType.getMethod("w", String::class.java).invoke(viewModel, mediaKey)
+            return
+        }
     }
 
     fun registerListener(listener: CapsuleStateChangeListener): Boolean = listeners.add(listener)

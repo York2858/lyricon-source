@@ -6,13 +6,14 @@ import android.media.Rating
 import android.media.session.MediaController
 import android.os.Bundle
 import android.widget.Toast
+import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs.PreviousSource
 
 internal object NeutronFavoriteControl {
     private const val PACKAGE = "com.neutroncode.mp"
     private const val TOGGLE_HEART = "io.github.neutronlyrichook.action.TOGGLE_LOCKSCREEN_HEART"
 
     fun handles(controller: MediaController?): Boolean =
-        controller?.packageName == PACKAGE && LyricPrefs.replacePreviousWithFavorite
+        controller?.packageName == PACKAGE && PreviousSource.entries.any(LyricPrefs::replacesPrevious)
 
     fun read(metadata: MediaMetadata?): Boolean? =
         metadata?.getRating(MediaMetadata.METADATA_KEY_USER_RATING)

@@ -368,12 +368,8 @@ object LyricPrefs {
             LyricGesturePrefs.DEFAULT_HAPTIC
         )
 
-    /** 是否将手势与控制面板中的「上一首」替换为「喜爱 / 取消喜爱」 */
-    val replacePreviousWithFavorite: Boolean
-        get() = baseStylePrefs.getBoolean(
-            LyricGesturePrefs.KEY_REPLACE_PREVIOUS_WITH_FAVORITE,
-            LyricGesturePrefs.DEFAULT_REPLACE_PREVIOUS_WITH_FAVORITE
-        )
+    fun replacesPrevious(source: LyricGesturePrefs.PreviousSource): Boolean =
+        LyricGesturePrefs.replacesPrevious(baseStylePrefs, source)
 
     val lockscreenFavoriteEnabled: Boolean
         get() = baseStylePrefs.getBoolean(

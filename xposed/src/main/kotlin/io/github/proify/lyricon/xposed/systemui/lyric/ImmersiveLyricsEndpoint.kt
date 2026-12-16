@@ -1,5 +1,6 @@
 package io.github.proify.lyricon.xposed.systemui.lyric
 
+import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs.PreviousSource
 import android.content.Context
 import android.media.session.PlaybackState
 import android.os.Bundle
@@ -180,7 +181,7 @@ object ImmersiveLyricsEndpoint {
                 runCatching {
                     when (message.what) {
                         Contract.TOGGLE -> if (LyricViewController.isPlaying) controls?.pause() else controls?.play()
-                        Contract.PREVIOUS -> if (LyricPrefs.replacePreviousWithFavorite) {
+                        Contract.PREVIOUS -> if (LyricPrefs.replacesPrevious(PreviousSource.IMMERSIVE)) {
                             FavoriteVoiceAnnouncer.toggleCurrent(context)
                         } else {
                             controls?.skipToPrevious()

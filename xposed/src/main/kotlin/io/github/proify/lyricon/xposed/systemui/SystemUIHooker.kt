@@ -6,6 +6,8 @@
 
 package io.github.proify.lyricon.xposed.systemui
 
+import io.github.proify.lyricon.app.bridge.AppBridge.LyricGesturePrefs.PreviousSource
+import io.github.proify.lyricon.xposed.systemui.hook.SystemMediaPreviousButtons
 import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -392,17 +394,12 @@ object SystemUIHooker : PackageHooker() {
             }
         }
 
-        MediaPreviousHook.install(
-            module = module,
-            sourceTag = "SystemUI",
-            isEnabled = { LyricPrefs.replacePreviousWithFavorite },
-            onPrevious = triggerFavoriteToggle,
-        )
+        SystemMediaPreviousButtons.install(module, context, triggerFavoriteToggle)
 
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
                 if (intent?.action != MediaPreviousHook.ACTION_TOGGLE_FAVORITE_MEDIA_KEY) return
-                if (!LyricPrefs.replacePreviousWithFavorite) return
+                if (!LyricPrefs.replacesPrevious(PreviousSource.BLUETOOTH)) return
                 YLog.info(TAG, "Received external Previous->Favorite toggle broadcast")
                 triggerFavoriteToggle()
             }
