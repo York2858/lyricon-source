@@ -86,6 +86,7 @@ class StatusBarViewController(
 
     private val layoutUpdateTask = Runnable {
         layoutUpdatePending = false
+        lyricView.setOplusCapsuleVisibility(OplusCapsuleHooker.isShowing(statusBarView))
         applyVisibilityRulesNow()
         StatusBarLyricTouchRouter.updateTouchBounds(this)
     }
@@ -241,7 +242,7 @@ class StatusBarViewController(
             updateLocation(basicStyle)
         }
         // 视图重建或样式热更新时同步流体云胶囊状态，确保宽度按当前状态取正常/胶囊值
-        lyricView.setOplusCapsuleVisibility(OplusCapsuleHooker.isShowing)
+        lyricView.setOplusCapsuleVisibility(OplusCapsuleHooker.isShowing(statusBarView))
         lyricView.updateStyle(lyricStyle)
         // 翻译行显示受样式控制，样式热更新后立即应用
         LyricViewController.applyTranslationVisibility(lyricView, lyricStyle.packageStyle.text)
@@ -287,7 +288,7 @@ class StatusBarViewController(
         val lp = lyricView.layoutParams ?: run {
             val width = baseStyle.getAutoWidth(
                 context.isLandScape(),
-                isOplusCapsuleShowing = OplusCapsuleHooker.isShowing
+                isOplusCapsuleShowing = OplusCapsuleHooker.isShowing(statusBarView)
             ).dp
 
             ViewGroup.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)

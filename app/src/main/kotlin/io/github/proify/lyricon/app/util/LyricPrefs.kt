@@ -70,6 +70,11 @@ object LyricPrefs {
         LyriconBridge.with(LyriconApp.get())
             .to(PackageNames.SYSTEM_UI)
             .key(AppBridgeConstants.REQUEST_UPDATE_LYRIC_STYLE)
+            .payload(Bundle().apply {
+                val style = BasicStyle()
+                style.loadWidths(basicStylePrefs.all)
+                style.writeWidths(this)
+            })
             .send()
     }
 

@@ -7,6 +7,7 @@
 package io.github.proify.lyricon.lyric.style
 
 import android.content.SharedPreferences
+import android.os.Bundle
 import android.os.Parcelable
 import io.github.proify.android.extensions.json
 import io.github.proify.android.extensions.safeDecode
@@ -125,6 +126,28 @@ data class BasicStyle(
             field
         }
 
+    // The numeric editor saves strings. Older exports store these values as floats.
+    fun loadWidths(values: Map<String, *>) {
+        fun read(key: String, default: Float): Float =
+            values[key]?.toString()?.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..8000f } ?: default
+
+        width = read("lyric_style_base_width", Defaults.WIDTH)
+        widthInLand = read("lyric_style_base_width_in_landscape", Defaults.WIDTH_LAND)
+        widthInColorOSCapsuleMode = read(
+            "lyric_style_base_width_in_coloros_capsule_mode", Defaults.WIDTH_IN_COLOROS_CAPSULE_MODE
+        )
+        widthInColorOSCapsuleModeLand = read(
+            "lyric_style_base_width_in_coloros_capsule_mode_in_landscape", Defaults.WIDTH_IN_COLOROS_CAPSULE_MODE_LAND
+        )
+    }
+
+    fun writeWidths(bundle: Bundle) {
+        bundle.putFloat("lyric_style_base_width", width)
+        bundle.putFloat("lyric_style_base_width_in_landscape", widthInLand)
+        bundle.putFloat("lyric_style_base_width_in_coloros_capsule_mode", widthInColorOSCapsuleMode)
+        bundle.putFloat("lyric_style_base_width_in_coloros_capsule_mode_in_landscape", widthInColorOSCapsuleModeLand)
+    }
+
     override fun onLoad(preferences: SharedPreferences) {
         lyricsEnabled = preferences.getBoolean(KEY_LYRICS_ENABLED, true)
         anchor =
@@ -136,9 +159,7 @@ data class BasicStyle(
             Defaults.STATUS_COLOR_STRATEGY
         )
 
-        width = preferences.getFloat("lyric_style_base_width", Defaults.WIDTH)
-        widthInLand =
-            preferences.getFloat("lyric_style_base_width_in_landscape", Defaults.WIDTH_LAND)
+        loadWidths(preferences.all)
 
         floatingWidth = if (preferences.contains("lyric_style_base_floating_width")) {
             preferences.getFloat("lyric_style_base_floating_width", Defaults.FLOATING_WIDTH)
@@ -157,15 +178,6 @@ data class BasicStyle(
             "lyric_style_base_floating_lyric_align",
             Defaults.FLOATING_LYRIC_ALIGN
         )
-        widthInColorOSCapsuleMode = preferences.getFloat(
-            "lyric_style_base_width_in_coloros_capsule_mode",
-            Defaults.WIDTH_IN_COLOROS_CAPSULE_MODE
-        )
-        widthInColorOSCapsuleModeLand = preferences.getFloat(
-            "lyric_style_base_width_in_coloros_capsule_mode_in_landscape",
-            Defaults.WIDTH_IN_COLOROS_CAPSULE_MODE_LAND
-        )
-
         margins = json.safeDecode<RectF>(
             preferences.getString("lyric_style_base_margins", null),
             Defaults.MARGINS

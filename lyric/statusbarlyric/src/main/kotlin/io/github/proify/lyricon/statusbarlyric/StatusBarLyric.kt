@@ -677,10 +677,9 @@ class StatusBarLyric(
 
         ensureLayoutParams().apply {
             width = calculateContainerWidth(basic)
-            leftMargin = margins.left.dp
-            topMargin = margins.top.dp
-            rightMargin = margins.right.dp
-            bottomMargin = margins.bottom.dp
+            if (this is ViewGroup.MarginLayoutParams) {
+                setMargins(margins.left.dp, margins.top.dp, margins.right.dp, margins.bottom.dp)
+            }
         }
         updateTextViewWidthMode()
 
@@ -721,15 +720,10 @@ class StatusBarLyric(
         textView.layoutParams = lp
     }
 
-    private fun ensureLayoutParams(): LayoutParams {
-        val lp = layoutParams as? LayoutParams
-            ?: LayoutParams(
-                LayoutParams.WRAP_CONTENT,
-                LayoutParams.MATCH_PARENT
-            )
-        if (layoutParams == null) layoutParams = lp
-        return lp
-    }
+    // The status bar host may replace LinearLayout.LayoutParams during insertion.
+    private fun ensureLayoutParams(): ViewGroup.LayoutParams =
+        layoutParams ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+            .also { layoutParams = it }
 
     private fun triggerSingleTransition() {
         singleLayoutTransition.enableTransitionType(LayoutTransition.CHANGING)

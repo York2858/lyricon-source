@@ -36,7 +36,6 @@ import io.github.proify.lyricon.xposed.hook.MediaPreviousHook
 import io.github.proify.lyricon.xposed.hook.PackageHooker
 import io.github.proify.lyricon.xposed.logger.YLog
 import io.github.proify.lyricon.xposed.systemui.ai.translate.AiTranslator
-import io.github.proify.lyricon.xposed.systemui.hook.OplusCapsuleHooker
 import io.github.proify.lyricon.xposed.systemui.hook.OplusLockscreenMediaFavoriteHooker
 import io.github.proify.lyricon.xposed.systemui.hook.StatusBarLyricTouchRouter
 import io.github.proify.lyricon.xposed.systemui.hook.StatusBarColorMonitor
@@ -166,7 +165,6 @@ object SystemUIHooker : PackageHooker() {
         installMediaPreviousInterception(context)
         // OplusMediaFavoriteHooker.initialize(module, classLoader) // 控制中心小卡片爱心暂不启用
         OplusLockscreenMediaFavoriteHooker.initialize(module, classLoader, context)
-        OplusCapsuleHooker.initialize(module, classLoader)
         StatusBarLyricTouchRouter.initialize(module)
         NotificationCoverHelper.initialize()
         ViewVisibilityTracker.initialize(module, classLoader)
@@ -292,9 +290,12 @@ object SystemUIHooker : PackageHooker() {
                 }
                 YLog.info(TAG, "App requested lyric style update")
 
-                LyricPrefs.reloadFloatingPrefs()
-                LyricPrefs.reloadBasePrefs()
                 StatusBarViewManager.runOnMainThread {
+                    LyricPrefs.reloadFloatingPrefs()
+                    LyricPrefs.reloadBasePrefs()
+                    if (data.containsKey("lyric_style_base_width")) {
+                        LyricPrefs.baseStyle.loadWidths(data.keySet().associateWith { data.getFloat(it) })
+                    }
                     // 刷新状态栏歌词样式（含宽度、边距等布局参数）
                     StatusBarViewManager.forEach {
                         it.updateLyricStyle(LyricPrefs.getLyricStyle())
