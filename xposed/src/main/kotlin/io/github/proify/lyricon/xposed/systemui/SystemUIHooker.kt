@@ -295,9 +295,11 @@ object SystemUIHooker : PackageHooker() {
                 LyricPrefs.reloadFloatingPrefs()
                 LyricPrefs.reloadBasePrefs()
                 StatusBarViewManager.runOnMainThread {
+                    // 刷新状态栏歌词样式（含宽度、边距等布局参数）
+                    StatusBarViewManager.forEach {
+                        it.updateLyricStyle(LyricPrefs.getLyricStyle())
+                    }
                     FloatingLyricController.updateLyricStyle(LyricPrefs.floatingLyricStyle)
-                    // Shared gesture preferences apply to both lyric entry points.
-                    StatusBarViewManager.forEach { it.refreshGestureConfig() }
                     applyLyricMode()
                 }
                 // 展示层加工（隐藏翻译/仅显示翻译、繁简、屏蔽词等）随样式变更重跑

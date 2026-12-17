@@ -75,24 +75,20 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 悬浮窗配置页：页面内改动即时下发，无需退出页面才生效
-        if (isFloatingStyleMode) {
-            preferences.registerOnSharedPreferenceChangeListener(
-                LyricPrefs.floatingStyleChangeListener
-            )
-        }
+        // 页面内改动即时下发，无需退出页面才生效
+        preferences.registerOnSharedPreferenceChangeListener(
+            LyricPrefs.styleChangeListener
+        )
     }
 
     override fun onPause() {
         super.onPause()
-        // 悬浮窗配置变更后通知模块刷新（跨进程偏好监听不生效）
-        if (isFloatingStyleMode) {
-            preferences.unregisterOnSharedPreferenceChangeListener(
-                LyricPrefs.floatingStyleChangeListener
-            )
-            LyricPrefs.cancelScheduledFloatingStyleNotify()
-            LyricPrefs.notifyFloatingStyleChanged()
-        }
+        // 样式变更后通知模块刷新（跨进程偏好监听不生效）
+        preferences.unregisterOnSharedPreferenceChangeListener(
+            LyricPrefs.styleChangeListener
+        )
+        LyricPrefs.cancelScheduledFloatingStyleNotify()
+        LyricPrefs.notifyFloatingStyleChanged()
     }
 
     @Composable
@@ -383,7 +379,6 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
                             checked = lyricsEnabled,
                             onCheckedChange = {
                                 lyricsEnabled = it
-                                LyricPrefs.notifyLyricModeChanged()
                             },
                             startAction = { IconActions(painterResource(R.drawable.ic_music_note)) },
                             title = stringResource(R.string.item_lyrics_enabled),
@@ -412,7 +407,6 @@ class BasicLyricStyleActivity : AbstractLyricActivity() {
                             checked = isManualFloatingEnabled,
                             onCheckedChange = {
                                 isManualFloatingEnabled = it
-                                LyricPrefs.notifyLyricModeChanged()
                             },
                             startAction = {
                                 IconActions(painterResource(R.drawable.ic_view_stream))

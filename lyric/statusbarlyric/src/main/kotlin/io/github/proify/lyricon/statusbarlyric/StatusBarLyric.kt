@@ -492,10 +492,12 @@ class StatusBarLyric(
     }
 
     fun setOplusCapsuleVisibility(visible: Boolean) {
+        val changed = isOplusCapsuleShowing != visible
         isOplusCapsuleShowing = visible
+        logoView.isOplusCapsuleShowing = visible
+        if (!changed) return
         triggerSingleTransition()
         updateWidthInternal(currentStyle)
-        logoView.isOplusCapsuleShowing = visible
     }
 
     // --- 手势识别与触摸反馈 ---

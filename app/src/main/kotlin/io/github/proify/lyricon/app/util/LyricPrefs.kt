@@ -106,12 +106,15 @@ object LyricPrefs {
     }
 
     /**
-     * 悬浮窗配置页的偏好变更监听：注册后页面内改动即可实时下发，无需退出页面。
+     * 样式配置页的偏好变更监听：注册后页面内改动即可实时下发，无需退出页面。
      */
-    val floatingStyleChangeListener =
+    val styleChangeListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == BasicStyle.KEY_FLOATING_MODE) notifyLyricModeChanged()
-            else scheduleFloatingStyleNotify()
+            if (key == BasicStyle.KEY_FLOATING_MODE || key == BasicStyle.KEY_LYRICS_ENABLED) {
+                notifyLyricModeChanged()
+            } else {
+                scheduleFloatingStyleNotify()
+            }
         }
 
     fun getLyricStylePrefNames() = mutableListOf<String>().apply {
