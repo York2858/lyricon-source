@@ -32,8 +32,8 @@ object LyricPrefs {
     /** 悬浮窗样式跨进程通知的去抖间隔 */
     private const val NOTIFY_DEBOUNCE_MS = 120L
 
-    private val packageStyleManager: SharedPreferences =
-        getSharedPreferences(LyricStylePrefs.PREF_NAME_PACKAGE_MANAGER)
+    private val packageStyleManager: SharedPreferences
+        get() = getSharedPreferences(LyricStylePrefs.PREF_NAME_PACKAGE_MANAGER)
 
     val basicStylePrefs: SharedPreferences
         get() = getSharedPreferences(LyricStylePrefs.PREF_NAME_BASE)
@@ -67,28 +67,37 @@ object LyricPrefs {
      * 因此切换开关或修改悬浮窗配置后需要主动通过桥接通知模块重新加载并应用。
      */
     fun notifyFloatingStyleChanged() {
-        LyriconBridge.with(LyriconApp.get())
-            .to(PackageNames.SYSTEM_UI)
-            .key(AppBridgeConstants.REQUEST_UPDATE_LYRIC_STYLE)
-            .payload(Bundle().apply {
+        val payload = Bundle().apply {
+            // 仅在 XposedService 已连接时附带宽度快照，避免冷启动未绑定时把本地空偏好默认值覆盖到 SystemUI。
+            if (LyriconApp.xposedService != null) {
                 val style = BasicStyle()
                 style.loadWidths(basicStylePrefs.all)
                 style.writeWidths(this)
-            })
+            }
+        }
+        LyriconBridge.with(LyriconApp.get())
+            .to(PackageNames.SYSTEM_UI)
+            .key(AppBridgeConstants.REQUEST_UPDATE_LYRIC_STYLE)
+            .payload(payload)
             .send()
     }
 
     fun notifyLyricModeChanged(floatingMode: Boolean? = null, lyricsEnabled: Boolean? = null) {
+        val serviceReady = LyriconApp.xposedService != null
+        val resolvedFloating = floatingMode
+            ?: if (serviceReady) floatingBasicStylePrefs.getBoolean(BasicStyle.KEY_FLOATING_MODE, false) else null
+        val resolvedLyrics = lyricsEnabled
+            ?: if (serviceReady) basicStylePrefs.getBoolean(BasicStyle.KEY_LYRICS_ENABLED, true) else null
+        if (resolvedFloating == null && resolvedLyrics == null) return
+
         LyriconBridge.with(LyriconApp.get())
             .to(PackageNames.SYSTEM_UI)
             // Older running module versions still understand this command during an APK update.
             .key(AppBridgeConstants.REQUEST_UPDATE_LYRIC_STYLE)
             .payload(Bundle().apply {
                 putBoolean(AppBridgeConstants.EXTRA_LYRIC_MODE_ONLY, true)
-                putBoolean(AppBridgeConstants.EXTRA_FLOATING_MODE, floatingMode ?:
-                    floatingBasicStylePrefs.getBoolean(BasicStyle.KEY_FLOATING_MODE, false))
-                putBoolean(AppBridgeConstants.EXTRA_LYRICS_ENABLED, lyricsEnabled ?:
-                    basicStylePrefs.getBoolean(BasicStyle.KEY_LYRICS_ENABLED, true))
+                resolvedFloating?.let { putBoolean(AppBridgeConstants.EXTRA_FLOATING_MODE, it) }
+                resolvedLyrics?.let { putBoolean(AppBridgeConstants.EXTRA_LYRICS_ENABLED, it) }
             })
             .send()
     }

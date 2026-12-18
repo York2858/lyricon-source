@@ -14,11 +14,9 @@ import io.github.proify.lyricon.lyric.style.BasicStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Serializes quick gesture toggles in the app without launching an Activity. */
 class LyricGestureReceiver : BroadcastReceiver() {
@@ -26,14 +24,7 @@ class LyricGestureReceiver : BroadcastReceiver() {
         val pending = goAsync()
         scope.launch {
             try {
-                toggleMutex.withLock {
-                    val ready = withTimeoutOrNull(2_000) {
-                        while (LyriconApp.xposedService == null) delay(25)
-                        true
-                    } == true
-                    if (ready) toggle(context, intent.action)
-                    else Log.w("LyriconGesture", "Remote preferences service not ready; toggle skipped")
-                }
+                enqueueToggle(context.applicationContext, intent.action)
             } finally {
                 pending.finish()
             }
@@ -43,6 +34,14 @@ class LyricGestureReceiver : BroadcastReceiver() {
     companion object {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private val toggleMutex = Mutex()
+
+        suspend fun enqueueToggle(context: Context, action: String?) {
+            toggleMutex.withLock {
+                val service = LyriconApp.awaitXposedService(3_000L)
+                if (service != null) toggle(context, action)
+                else Log.w("LyriconGesture", "Remote preferences service not ready; toggle skipped")
+            }
+        }
         fun toggle(context: Context, action: String?) {
             if (action != AppBridgeConstants.ACTION_TOGGLE_LYRICS &&
                 action != AppBridgeConstants.ACTION_TOGGLE_FLOATING_LYRIC) return

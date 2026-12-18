@@ -131,6 +131,7 @@ object FloatingLyricController : ScreenStateMonitor.ScreenStateListener {
             context.sendBroadcast(
                 Intent(AppBridgeConstants.ACTION_TOGGLE_FLOATING_LYRIC)
                     .setClassName(PackageNames.APPLICATION, AppBridgeConstants.LYRIC_GESTURE_RECEIVER)
+                    .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
             )
             YLog.info(TAG, "Requested lyric display mode toggle")
         }.onFailure {

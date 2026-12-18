@@ -15,7 +15,10 @@ import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import io.github.proify.lyricon.app.util.AppLangUtils
 import io.github.proify.lyricon.common.util.safe
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.coroutines.resume
 
 class LyriconApp : Application() {
 
@@ -62,8 +65,31 @@ class LyriconApp : Application() {
         lateinit var instance: LyriconApp
             private set
 
+        @Volatile
         var xposedService: XposedService? = null
             private set
+
+        suspend fun awaitXposedService(timeoutMs: Long = 3_000L): XposedService? {
+            xposedService?.let { return it }
+            return withTimeoutOrNull(timeoutMs) {
+                suspendCancellableCoroutine { continuation ->
+                    val listener = object : XposedServiceStateListener {
+                        override fun onServiceStateChanged(service: XposedService?) {
+                            if (service != null) {
+                                removeXposedServiceStateListener(this)
+                                if (continuation.isActive) {
+                                    continuation.resume(service)
+                                }
+                            }
+                        }
+                    }
+                    continuation.invokeOnCancellation {
+                        removeXposedServiceStateListener(listener)
+                    }
+                    addXposedServiceStateListener(listener, notifyImmediately = true)
+                }
+            }
+        }
 
         fun addXposedServiceStateListener(
             listener: XposedServiceStateListener,

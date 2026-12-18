@@ -225,6 +225,7 @@ internal class LyriconSubscriberImpl(
             binder.beginAttempt(attempt)
             context.sendBroadcast(Intent(SubscriberConstants.ACTION_REGISTER_SUBSCRIBER).apply {
                 setPackage(SubscriberConstants.SYSTEM_UI_PACKAGE_NAME)
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 putExtra(
                     SubscriberConstants.EXTRA_BUNDLE,
                     Bundle().apply {

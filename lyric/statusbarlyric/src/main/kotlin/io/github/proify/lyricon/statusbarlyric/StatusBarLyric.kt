@@ -30,6 +30,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import io.github.proify.android.extensions.dp
 import io.github.proify.lyricon.lyric.model.Song
+import io.github.proify.lyricon.lyric.model.isSameTrackAs
 import io.github.proify.lyricon.lyric.model.interfaces.IRichLyricLine
 import io.github.proify.lyricon.lyric.style.BasicStyle
 import io.github.proify.lyricon.lyric.style.LogoStyle
@@ -191,8 +192,15 @@ class StatusBarLyric(
             Log.d(TAG, "休眠模式：$value")
             textView.animationsEnabled = !value
             logoView.animationsEnabled = !value
-            if (aggregatedVisible) {
-                if (!value) restoreDeferredPosition()
+            if (!value) {
+                // 亮屏时即使尚未 aggregatedVisible，只要可追踪且存在延迟进度/被清空的视图，
+                // 也必须先恢复内容，打破“无子视图 -> 不可见 -> 不恢复进度”的死锁。
+                updateVisibility()
+                if (aggregatedVisible) {
+                    restoreDeferredPosition()
+                    onPositionDemandChanged?.invoke()
+                }
+            } else if (aggregatedVisible) {
                 onPositionDemandChanged?.invoke()
             }
         }
@@ -222,7 +230,10 @@ class StatusBarLyric(
 
     // 隐藏期间只保留最新进度，恢复显示时直接对齐。
     private var deferredPosition: Long? = null
+    private var lastKnownPosition: Long = 0L
+    private var needsContentRestore = false
     private var canTrackLyrics = false
+    private var updatingVisibility = false
 
     // --- 歌词内容与超时状态 ---
 
@@ -380,7 +391,11 @@ class StatusBarLyric(
         if (playing && textView.childCount == 0) {
             when (lyricType) {
                 NONE -> Unit
-                SONG -> setSong(lastSong)
+                SONG -> if (lastSong != null) {
+                    val pos = deferredPosition ?: lastKnownPosition
+                    setSong(lastSong)
+                    if (!isSleepMode) seekTo(pos)
+                }
                 TEXT -> setText(lastText)
             }
         }
@@ -396,32 +411,83 @@ class StatusBarLyric(
     val enableEnterAnim get() = currentStyle.packageStyle.text.enableEnterAnim
     private var lastDisabledVisible: Boolean = false
     fun updateVisibility() {
-        canTrackLyrics = isPlaying
-                && !isHideOnLockScreen()
-                && !isDisabledVisible
-        val shouldShow = canTrackLyrics && !lyricTimedOut && textView.shouldShow()
+        if (updatingVisibility) return
+        updatingVisibility = true
+        try {
+            canTrackLyrics = isPlaying
+                    && !isHideOnLockScreen()
+                    && !isDisabledVisible
 
-        if (shouldShow == isVisible) {
-            return
+            if (canTrackLyrics && !isSleepMode && isAttachedToWindow) {
+                if (deferredPosition != null) {
+                    restoreDeferredPosition()
+                    needsContentRestore = false
+                } else if (needsContentRestore && textView.childCount == 0) {
+                    restoreClearedContent()
+                }
+            }
+
+            val shouldShow = canTrackLyrics && !lyricTimedOut && textView.shouldShow()
+
+            if (shouldShow == isVisible) {
+                return
+            }
+
+            if (enableEnterAnim && shouldShow && !lastDisabledVisible) {
+                isVisible = shouldShow
+                postDelayed({
+                    triggerSingleVisibilityLayoutTransition()
+                    logoView.forceHide = false
+                }, 0)
+            } else {
+                isVisible = shouldShow
+                logoView.forceHide = enableEnterAnim && !shouldShow && !isDisabledVisible
+            }
+
+            lastDisabledVisible = isDisabledVisible
+        } finally {
+            updatingVisibility = false
         }
+    }
 
-        if (enableEnterAnim && shouldShow && !lastDisabledVisible) {
-            isVisible = shouldShow
-            postDelayed({
-                triggerSingleVisibilityLayoutTransition()
-                logoView.forceHide = false
-            }, 0)
-        } else {
-            isVisible = shouldShow
-            logoView.forceHide = enableEnterAnim && !shouldShow && !isDisabledVisible
+    private fun restoreClearedContent() {
+        needsContentRestore = false
+        when (lyricType) {
+            NONE -> Unit
+            SONG -> if (lastSong != null) {
+                textView.seekTo(deferredPosition ?: lastKnownPosition)
+                deferredPosition = null
+            }
+
+            TEXT -> if (!lastText.isNullOrBlank()) {
+                textView.text = lastText
+            }
         }
+    }
 
-        lastDisabledVisible = isDisabledVisible
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (lyricType != NONE) {
+            needsContentRestore = true
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (isPlaying && !isSleepMode) {
+            updateVisibility()
+        }
     }
 
     fun setSong(song: Song?) {
+        val prevSong = lastSong
         lyricType = SONG
         lastSong = song
+        needsContentRestore = false
+        if (song == null || !prevSong.isSameTrackAs(song)) {
+            lastKnownPosition = 0L
+            deferredPosition = null
+        }
         textView.song = song
         hasLyricContent = !song?.lyrics.isNullOrEmpty()
         refreshLyricTimeoutState()
@@ -430,6 +496,7 @@ class StatusBarLyric(
     fun setText(text: String?) {
         lyricType = TEXT
         lastText = text
+        needsContentRestore = false
 
         textView.text = text
         hasLyricContent = !text.isNullOrBlank()
@@ -437,17 +504,20 @@ class StatusBarLyric(
     }
 
     fun seekTo(position: Long) {
+        lastKnownPosition = position
         if (isSleepMode) {
             deferredPosition = position
             return
         }
 
         deferredPosition = null
+        needsContentRestore = false
         textView.seekTo(position)
         refreshLyricTimeoutState()
     }
 
     fun setPosition(position: Long) {
+        lastKnownPosition = position
         if (isSleepMode || !canTrackLyrics || !isAttachedToWindow || windowVisibility != VISIBLE ||
             (parent as? View)?.isShown != true
         ) {

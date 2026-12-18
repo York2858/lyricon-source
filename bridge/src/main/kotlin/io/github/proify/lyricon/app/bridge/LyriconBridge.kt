@@ -206,6 +206,7 @@ object LyriconBridge {
             val targetKey = key ?: throw IllegalArgumentException("LyriconBridge: key missing")
             val intent = Intent(ACTION_IPC).apply {
                 `package` = targetPkg
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 putExtra(EXTRA_KEY, targetKey)
             }
 

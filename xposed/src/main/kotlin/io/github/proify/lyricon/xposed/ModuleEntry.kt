@@ -40,6 +40,10 @@ class ModuleEntry : XposedModule() {
         )
 
         lateinit var instance: ModuleEntry
+
+        @Volatile
+        var currentProcessName: String? = null
+            private set
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
@@ -54,6 +58,7 @@ class ModuleEntry : XposedModule() {
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         instance = this
+        currentProcessName = param.processName
         YLog.init(this)
         YLog.info(
             TAG,

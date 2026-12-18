@@ -68,6 +68,26 @@ object LyricViewController : ActivePlayerListener,
     var currentSong: Song? = null
         private set
 
+    /** 当前活跃提供者信息，供晚创建或重建的状态栏控制器同步 Logo 与包名 */
+    @Volatile
+    private var currentProviderInfo: ProviderInfo? = null
+
+    /** 最近收到的纯文本歌词 */
+    @Volatile
+    private var currentText: String? = null
+
+    /** 当前歌词内容类型 */
+    @Volatile
+    private var currentContentMode: ContentMode = ContentMode.NONE
+
+    /** 最近生效的封面文件 */
+    @Volatile
+    private var currentCoverFile: File? = null
+
+    private enum class ContentMode {
+        NONE, SONG, TEXT
+    }
+
     init {
         if (DEBUG) YLog.debug(TAG, "Initializing LyricViewController...")
         // 注册数据总线、系统钩子及封面更新监听
@@ -102,6 +122,8 @@ object LyricViewController : ActivePlayerListener,
         }
         Log.i("LyriconTrack", "Apply ${song?.name}, sameTrack=$sameTrack, position=$currentLogicPosition")
         this.currentSong = song
+        this.currentContentMode = if (song != null) ContentMode.SONG else ContentMode.NONE
+        if (song != null) this.currentText = null
 
         updateAllControllers {
             lyricView.setSong(song)
@@ -141,6 +163,12 @@ object LyricViewController : ActivePlayerListener,
         YLog.info(TAG, "onActiveProviderChanged: $providerInfo")
 
         isPlaying = false
+        this.currentProviderInfo = providerInfo
+        this.currentSong = null
+        this.currentText = null
+        this.currentContentMode = ContentMode.NONE
+        this.currentCoverFile = null
+        this.lastCoverSignature = null
         this.activePackage = providerInfo?.playerPackageName.orEmpty()
         LyricPrefs.activePackageName = this.activePackage
 
@@ -201,6 +229,8 @@ object LyricViewController : ActivePlayerListener,
      */
     override fun onReceiveText(text: String?) {
         YLog.info(TAG, "onReceiveText: $text")
+        this.currentText = text
+        this.currentContentMode = if (!text.isNullOrBlank()) ContentMode.TEXT else ContentMode.NONE
         updateAllControllers { lyricView.setText(text) }
         updateFloatingLyric { it.setText(text) }
     }
@@ -249,6 +279,58 @@ object LyricViewController : ActivePlayerListener,
     fun restoreCurrentPosition() {
         updateAllControllers { lyricView.seekTo(currentLogicPosition) }
         updateFloatingLyric { it.seekTo(currentLogicPosition) }
+    }
+
+    /**
+     * 将当前活跃的播放器、歌词内容、播放状态、封面与进度同步到单个状态栏控制器。
+     *
+     * 用于新创建的状态栏控制器（如重启晚注入、锁屏解锁/横竖屏/主题切换导致状态栏重建）
+     * 补齐此前已经到达的播放状态，避免视图停留在初始空状态（isPlaying=false, song=null）。
+     */
+    fun syncController(controller: StatusBarViewController) {
+        StatusBarViewManager.runOnMainThread {
+            runCatching {
+                val view = controller.lyricView
+                val provider = currentProviderInfo
+                val pkg = activePackage
+                val cover = currentCoverFile
+
+                view.logoView.apply {
+                    this.activePackage = pkg
+                    this.providerLogo = provider?.logo
+                    this.coverFile = cover
+                    (strategy as? CoverStrategy)?.updateContent()
+                }
+                if (cover != null) {
+                    controller.updateCoverThemeColors(cover)
+                }
+
+                when (currentContentMode) {
+                    ContentMode.SONG -> {
+                        view.setSong(currentSong)
+                        refreshTranslationVisibility(view)
+                        view.updateDisplayTranslation(displayRoma = isDisplayRoma)
+                        view.seekTo(currentLogicPosition)
+                    }
+
+                    ContentMode.TEXT -> {
+                        view.setText(currentText)
+                        refreshTranslationVisibility(view)
+                        view.updateDisplayTranslation(displayRoma = isDisplayRoma)
+                    }
+
+                    ContentMode.NONE -> {
+                        view.setSong(null)
+                    }
+                }
+
+                view.setPlaying(isPlaying)
+                view.updateVisibility()
+                refreshPositionDemand()
+            }.onFailure { e ->
+                YLog.error(TAG, "syncController error", e)
+            }
+        }
     }
 
     /**
@@ -373,6 +455,7 @@ object LyricViewController : ActivePlayerListener,
                 val signature = withContext(Dispatchers.IO) { coverFile?.let(CoverImages::key) }
                 if (coverFile != null && signature == lastCoverSignature) return@launch
                 lastCoverSignature = signature
+                currentCoverFile = coverFile
                 updateAllControllers {
                     lyricView.logoView.apply {
                         this.coverFile = coverFile

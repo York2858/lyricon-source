@@ -101,6 +101,11 @@ class PackageStyleViewModel(
         updateSharedPreferences(packageName)
     }
 
+    fun refreshSharedPreferences() {
+        updateSharedPreferences(_currentPackageName.value)
+        _refreshTrigger.value++
+    }
+
     fun resetPackage(packageName: String) {
         LyricPrefs
             .getSharedPreferences(LyricPrefs.getPackagePrefName(packageName))
@@ -177,6 +182,10 @@ class PackageStyleActivity : AbstractLyricActivity() {
                 //远程自动监听preferences更新，这里不需要实现
             },
         )
+    }
+
+    override fun onXposedServiceReady() {
+        viewModel.refreshSharedPreferences()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

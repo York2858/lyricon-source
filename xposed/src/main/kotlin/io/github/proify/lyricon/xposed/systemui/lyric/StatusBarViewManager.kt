@@ -9,6 +9,7 @@ package io.github.proify.lyricon.xposed.systemui.lyric
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ViewGroup
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -35,6 +36,18 @@ object StatusBarViewManager {
 
     /** 对外暴露的只读控制器列表 */
     val controllers: List<StatusBarViewController> get() = _controllers
+
+    /** 按状态栏窗口根视图查找已有控制器 */
+    fun findByRoot(root: ViewGroup): StatusBarViewController? =
+        _controllers.firstOrNull { it.statusBarView === root }
+
+    /** 清理已脱离窗口的陈旧控制器（例如状态栏窗口被系统销毁重建后遗留的旧实例） */
+    fun pruneDetached(except: ViewGroup? = null) {
+        val stale = _controllers.filter {
+            it.statusBarView !== except && !it.statusBarView.isAttachedToWindow
+        }
+        stale.forEach { remove(it) }
+    }
 
     /**
      * 注册并初始化控制器。

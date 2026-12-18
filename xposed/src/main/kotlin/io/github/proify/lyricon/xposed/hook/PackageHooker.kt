@@ -7,9 +7,11 @@
 package io.github.proify.lyricon.xposed.hook
 
 import android.app.Application
+import android.os.Build
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
+import io.github.proify.lyricon.xposed.ModuleEntry
 import io.github.proify.lyricon.xposed.logger.YLog
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,6 +19,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 abstract class PackageHooker {
     companion object {
         private const val TAG = "PackageHooker"
+
+        internal fun isMainProcessName(currentProcessName: String?, packageName: String): Boolean =
+            !currentProcessName.isNullOrBlank() && currentProcessName == packageName
     }
 
     protected lateinit var module: XposedModule
@@ -32,8 +37,18 @@ abstract class PackageHooker {
     private val appOnCreateListeners = CopyOnWriteArraySet<(Application) -> Unit>()
     private val isHooked = AtomicBoolean(false)
 
-    fun isMainProcess(): Boolean =
-        packageParam.applicationInfo.processName == packageName
+    fun isMainProcess(): Boolean = isMainProcessName(resolveCurrentProcessName(), packageName)
+
+    private fun resolveCurrentProcessName(): String? {
+        ModuleEntry.currentProcessName?.takeIf { it.isNotBlank() }?.let { return it }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { Application.getProcessName() }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+        return packageParam.applicationInfo.processName
+    }
 
     /**
      * 在 Application 创建时执行回调。

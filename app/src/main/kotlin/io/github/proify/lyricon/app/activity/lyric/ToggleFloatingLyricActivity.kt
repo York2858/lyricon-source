@@ -6,21 +6,28 @@
 
 package io.github.proify.lyricon.app.activity.lyric
 
+import android.content.Intent
 import android.os.Bundle
 import io.github.proify.lyricon.app.activity.BaseActivity
 import io.github.proify.lyricon.app.receiver.LyricGestureReceiver
 
 /**
- * 无界面 Activity，用于通过广播手动切换「悬浮窗歌词」开关。
+ * 无界面 Activity，用于通过隐式/显式 Intent 手动切换「悬浮窗歌词」或「歌词总开关」。
  *
- * 由 `io.github.proify.lyricon.action.TOGGLE_FLOATING_LYRIC` 触发，
- * 切换完成后立即结束自身，不显示任何 UI。
+ * 使用 `Theme.NoDisplay`，必须在 `onCreate` 同步 `finish()`；
+ * 因此将实际切换转发给 [LyricGestureReceiver]，由其通过 `goAsync()` 等待 `XposedService` 就绪后执行。
  */
 class ToggleFloatingLyricActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        LyricGestureReceiver.toggle(this, intent.action)
+        intent?.action?.let { action ->
+            sendBroadcast(
+                Intent(action)
+                    .setClass(this, LyricGestureReceiver::class.java)
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            )
+        }
         finish()
     }
 }

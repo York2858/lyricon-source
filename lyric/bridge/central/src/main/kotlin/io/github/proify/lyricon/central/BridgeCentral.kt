@@ -59,6 +59,9 @@ object BridgeCentral {
      */
     fun sendBootCompleted() {
         if (!::context.isInitialized) return
-        context.sendBroadcast(Intent(CentralConstants.ACTION_CENTRAL_BOOT_COMPLETED))
+        context.sendBroadcast(
+            Intent(CentralConstants.ACTION_CENTRAL_BOOT_COMPLETED)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        )
     }
 }

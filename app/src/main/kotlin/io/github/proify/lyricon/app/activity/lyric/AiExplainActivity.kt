@@ -34,6 +34,7 @@ import io.github.proify.lyricon.lyric.ai.explain.AiExplainContract
 
 /** Transparent listening sheet and full-screen reader share a lifecycle-owned conversation. */
 class AiExplainActivity : AbstractLyricActivity() {
+    override val recreateWhenXposedServiceReady: Boolean = false
     private lateinit var state: ExplainViewModel
     private lateinit var album: AlbumExplainViewModel
     private val playback by viewModels<ImmersiveLyricsState>()

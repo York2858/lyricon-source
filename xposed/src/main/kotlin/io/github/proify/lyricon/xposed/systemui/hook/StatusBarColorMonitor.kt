@@ -16,6 +16,7 @@ import io.github.proify.lyricon.xposed.systemui.hook.StatusBarColorMonitor.regis
 import io.github.proify.lyricon.xposed.systemui.lyric.LyricPrefs
 import io.github.proify.lyricon.xposed.systemui.util.OnColorChangeListener
 import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -48,7 +49,7 @@ object StatusBarColorMonitor {
     private val listeners = CopyOnWriteArrayList<OnColorChangeListener>()
 
     /** 颜色亮度缓存，避免重复计算同一颜色的亮度值 */
-    private val luminanceCache = HashMap<Int, Float>()
+    private val luminanceCache = ConcurrentHashMap<Int, Float>()
 
     /** 是否已初始化的标志，使用 @Volatile 保证多线程可见性 */
     @Volatile
@@ -66,6 +67,10 @@ object StatusBarColorMonitor {
     @Volatile
     private var activeStrategy: StatusColorStrategy? = null
 
+    /** 当前策略是否已完成 onActivate(module, classLoader, ...) */
+    @Volatile
+    private var activeStrategyActivated = false
+
     /** 状态栏根视图的弱引用(切换策略后重放) */
     @Volatile
     private var statusBarRoot: WeakReference<ViewGroup>? = null
@@ -77,6 +82,13 @@ object StatusBarColorMonitor {
     /** 最近一次上报的颜色指纹，避免重复通知 */
     @Volatile
     private var lastFingerprint: String? = null
+
+    /** 最近一次上报的颜色与亮度，供晚注册的监听器（如状态栏重建）立即同步初始颜色 */
+    @Volatile
+    private var lastColor: Int? = null
+
+    @Volatile
+    private var lastLuminance: Float = 0f
 
     /** 策略注册表,内置两个默认策略 */
     init {
@@ -160,6 +172,11 @@ object StatusBarColorMonitor {
     fun addListener(listener: OnColorChangeListener) {
         if (listeners.addIfAbsent(listener)) {
             syncStrategy()
+            val cachedColor = lastColor
+            if (cachedColor != null) {
+                runCatching { listener.onColorChanged(cachedColor, lastLuminance) }
+                    .onFailure { YLog.error(TAG, "Color listener initial callback failed", it) }
+            }
             refresh()
         }
     }
@@ -198,22 +215,30 @@ object StatusBarColorMonitor {
                 ?: registry.firstOrNull { it.id == BasicStyle.STATUS_COLOR_STRATEGY_PRECISE }
         } ?: return
 
-        if (next === activeStrategy) return
+        val sameStrategy = next === activeStrategy
+        if (sameStrategy && activeStrategyActivated) return
 
-        activeStrategy?.onDeactivate()
-        activeStrategy = next
+        if (!sameStrategy) {
+            activeStrategy?.onDeactivate()
+            activeStrategy = next
+            activeStrategyActivated = false
+        }
 
         val module = this.module
         val classLoader = this.classLoader
         if (module != null && classLoader != null) {
             next.onActivate(module, classLoader, ::emit)
+            activeStrategyActivated = true
         }
 
-        // 重放视图绑定,保证切换后立即具备取色上下文
+        // 重放视图绑定,保证切换或延迟初始化后立即具备取色上下文
         statusBarRoot?.get()?.let { next.onBindStatusBar(it) }
         clockView?.get()?.let { next.onBindClockView(it) }
+        if (activeStrategyActivated) {
+            next.onRefresh()
+        }
 
-        YLog.info(TAG, "Strategy switched: ${next.name}")
+        YLog.info(TAG, "Strategy switched: ${next.name} (activated=$activeStrategyActivated)")
     }
 
     /**
@@ -222,8 +247,6 @@ object StatusBarColorMonitor {
      * @param color 实际颜色(黑/白或其插值)
      */
     private fun emit(color: Int) {
-        if (listeners.isEmpty()) return
-
         val luminance = luminanceCache.getOrPut(color) {
             ColorUtils.calculateLuminance(color).toFloat()
         }
@@ -231,6 +254,10 @@ object StatusBarColorMonitor {
         val fingerprint = "$color:$luminance"
         if (fingerprint == lastFingerprint) return
         lastFingerprint = fingerprint
+        lastColor = color
+        lastLuminance = luminance
+
+        if (listeners.isEmpty()) return
 
         listeners.forEach { listener ->
             runCatching { listener.onColorChanged(color, luminance) }

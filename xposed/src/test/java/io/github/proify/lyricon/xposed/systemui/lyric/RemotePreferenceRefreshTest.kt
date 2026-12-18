@@ -70,4 +70,26 @@ class RemotePreferenceRefreshTest {
         assertTrue(wrapper.hasChanged())
         assertFalse(wrapper.getBoolean("enabled", true))
     }
+
+    @Test fun fallbackPlaceholderRecoversWhenRemoteBecomesAvailable() {
+        var callbacks = 0
+        val wrapper = LyricPrefs.StateSharedPreferencesWrapper(LyricPrefs.EmptySharedPreferences) { _, _ ->
+            callbacks++
+        }
+        assertTrue(wrapper.all.isEmpty())
+        assertFalse(wrapper.getBoolean("enabled", false))
+
+        val remote = Remote(enabled = true)
+        wrapper.replacePreferences(remote.prefs)
+        assertTrue(wrapper.hasChanged())
+        assertTrue(wrapper.getBoolean("enabled", false))
+        assertTrue(wrapper.reload())
+        assertFalse(wrapper.hasChanged())
+
+        remote.enabled = false
+        remote.changed()
+        assertEquals(1, callbacks)
+        assertTrue(wrapper.hasChanged())
+        assertFalse(wrapper.getBoolean("enabled", true))
+    }
 }

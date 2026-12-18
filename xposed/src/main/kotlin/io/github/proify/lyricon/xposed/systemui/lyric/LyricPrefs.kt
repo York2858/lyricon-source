@@ -19,6 +19,7 @@ import io.github.proify.lyricon.lyric.style.TextStyle
 import io.github.proify.lyricon.xposed.ModuleEntry
 import io.github.proify.lyricon.xposed.systemui.SystemUIHooker
 import io.github.proify.lyricon.xposed.systemui.hook.OplusLockscreenMediaFavoriteHooker
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -32,10 +33,13 @@ object LyricPrefs {
     private const val TAG = "LyricPrefs"
 
     /** 偏好实例缓存，Key 为偏好文件名，Value 为对应的 StateSharedPreferences */
-    private val prefsCache = mutableMapOf<String, StateSharedPreferences>()
+    private val prefsCache = ConcurrentHashMap<String, StateSharedPreferencesWrapper>()
 
     /** 包样式缓存，Key 为包名，Value 为带自动更新机制的 PackageStyle 包装 */
-    private val packageStyleCache = mutableMapOf<String, PackageStyleCache>()
+    private val packageStyleCache = ConcurrentHashMap<String, PackageStyleCache>()
+
+    /** 防止多线程（如后台加工流水线与主线程热更新）并发读写同一 Style 对象 */
+    private val styleLock = Any()
 
     /** 当前前台应用包名，用于确定生效的包样式 */
     @Volatile
@@ -112,23 +116,52 @@ object LyricPrefs {
         private set
 
     fun reloadBasePrefs() {
-        baseStylePrefs = refreshPrefs(AppBridge.LyricStylePrefs.PREF_NAME_BASE)
-        baseStyle.load(baseStylePrefs)
+        synchronized(styleLock) {
+            baseStylePrefs = refreshPrefs(AppBridge.LyricStylePrefs.PREF_NAME_BASE)
+            baseStylePrefs.reload()
+            baseStyle.load(baseStylePrefs)
+        }
+    }
+
+    /**
+     * 强制重新加载全部远程偏好（基础样式、悬浮窗样式、包管理器及全部已缓存包样式）。
+     *
+     * 用于设备重启解锁（Direct Boot -> Unlocked）或收到样式刷新指令时，
+     * 防止早期启动读取到空快照/默认值后长期缓存不更新。
+     */
+    fun reloadAllPrefs() {
+        synchronized(styleLock) {
+            reloadBasePrefs()
+            reloadFloatingPrefs()
+            refreshPrefs(AppBridge.LyricStylePrefs.PREF_NAME_PACKAGE_MANAGER)
+            refreshPrefs(getPackagePrefName(AppBridge.LyricStylePrefs.DEFAULT_PACKAGE_NAME))
+            if (defaultPackageStyleInitialized) {
+                defaultPackageStylePrefs.reload()
+                defaultPackageStyle.load(defaultPackageStylePrefs)
+            }
+            packageStyleCache.keys.toList().forEach { pkg ->
+                refreshPrefs(getPackagePrefName(pkg))
+                packageStyleCache[pkg]?.getStyle()
+            }
+        }
     }
 
     /** 基础样式，访问时自动检测变更并重新加载 */
     val baseStyle: BasicStyle = BasicStyle().apply {
         load(baseStylePrefs)
     }
-        get() {
+        get() = synchronized(styleLock) {
             if (baseStylePrefs.hasChanged()) {
                 baseStylePrefs.reload()
                 field.load(baseStylePrefs)
             }
-            return field
+            field
         }
 
     /* ---------------- default package style ---------------- */
+
+    @Volatile
+    private var defaultPackageStyleInitialized = false
 
     /** 默认包样式偏好，未匹配到特定应用时使用 */
     private val defaultPackageStylePrefs: StateSharedPreferences by lazy {
@@ -140,13 +173,14 @@ object LyricPrefs {
     /** 默认包样式，访问时自动检测变更并重新加载 */
     val defaultPackageStyle: PackageStyle = PackageStyle().apply {
         load(defaultPackageStylePrefs)
+        defaultPackageStyleInitialized = true
     }
-        get() {
+        get() = synchronized(styleLock) {
             if (defaultPackageStylePrefs.hasChanged()) {
                 defaultPackageStylePrefs.reload()
                 field.load(defaultPackageStylePrefs)
             }
-            return field
+            field
         }
 
     /* ---------------- floating base style ---------------- */
@@ -156,19 +190,20 @@ object LyricPrefs {
         createPrefs(AppBridge.LyricStylePrefs.PREF_NAME_FLOATING_BASE_STYLE)
 
     /** 悬浮窗基础样式缓存是否需要强制重载 */
+    @Volatile
     private var floatingBaseStyleDirty = false
 
     /** 悬浮窗基础样式，访问时自动检测变更并重新加载 */
     val floatingBaseStyle: BasicStyle = BasicStyle().apply {
         load(floatingBaseStylePrefs)
     }
-        get() {
+        get() = synchronized(styleLock) {
             if (floatingBaseStyleDirty || floatingBaseStylePrefs.hasChanged()) {
                 floatingBaseStylePrefs.reload()
                 field.load(floatingBaseStylePrefs)
                 floatingBaseStyleDirty = false
             }
-            return field
+            field
         }
 
     /* ---------------- floating package style ---------------- */
@@ -178,19 +213,20 @@ object LyricPrefs {
         createPrefs(AppBridge.LyricStylePrefs.PREF_NAME_FLOATING_PACKAGE_STYLE)
 
     /** 悬浮窗包样式缓存是否需要强制重载 */
+    @Volatile
     private var floatingPackageStyleDirty = false
 
     /** 悬浮窗包样式，访问时自动检测变更并重新加载 */
     val floatingPackageStyle: PackageStyle = PackageStyle().apply {
         load(floatingPackageStylePrefs)
     }
-        get() {
+        get() = synchronized(styleLock) {
             if (floatingPackageStyleDirty || floatingPackageStylePrefs.hasChanged()) {
                 floatingPackageStylePrefs.reload()
                 field.load(floatingPackageStylePrefs)
                 floatingPackageStyleDirty = false
             }
-            return field
+            field
         }
 
     /**
@@ -199,12 +235,14 @@ object LyricPrefs {
      * 刷新远程数据时复用包装器并解绑旧监听，避免每次切换都增加一个永久监听。
      */
     fun reloadFloatingPrefs() {
-        floatingBaseStylePrefs =
-            refreshPrefs(AppBridge.LyricStylePrefs.PREF_NAME_FLOATING_BASE_STYLE)
-        floatingPackageStylePrefs =
-            refreshPrefs(AppBridge.LyricStylePrefs.PREF_NAME_FLOATING_PACKAGE_STYLE)
-        floatingBaseStyleDirty = true
-        floatingPackageStyleDirty = true
+        synchronized(styleLock) {
+            floatingBaseStylePrefs =
+                refreshPrefs(AppBridge.LyricStylePrefs.PREF_NAME_FLOATING_BASE_STYLE)
+            floatingPackageStylePrefs =
+                refreshPrefs(AppBridge.LyricStylePrefs.PREF_NAME_FLOATING_PACKAGE_STYLE)
+            floatingBaseStyleDirty = true
+            floatingPackageStyleDirty = true
+        }
     }
 
     /** Apply the committed command target after refreshing the remote preference snapshot. */
@@ -273,23 +311,37 @@ object LyricPrefs {
     }
 
     /**
-     * 创建远程偏好包装实例，注册全局变更监听
+     * 创建远程偏好包装实例，注册全局变更监听。
+     *
+     * 启动极早期（如 Direct Boot 阶段）若远程偏好暂不可用，降级为空偏好占位，
+     * 避免触发 LyricPrefs 单例初始化异常；后续解锁或刷新时由 [refreshPrefs] 替换。
      *
      * @param name 偏好文件名
      * @return 封装了远程 SharedPreferences 的 StateSharedPreferences 实例
      */
     @Synchronized
-    private fun createPrefs(name: String): StateSharedPreferences = prefsCache.getOrPut(name) {
-        StateSharedPreferencesWrapper(ModuleEntry.instance.getRemotePreferences(name),
-            globalSharedPreferenceChangeListener)
+    private fun createPrefs(name: String): StateSharedPreferencesWrapper = prefsCache.getOrPut(name) {
+        val remote = fetchRemotePreferencesOrNull(name)
+        StateSharedPreferencesWrapper(
+            remote ?: EmptySharedPreferences,
+            globalSharedPreferenceChangeListener
+        )
     }
 
     @Synchronized
     private fun refreshPrefs(name: String): StateSharedPreferences {
-        val existing = createPrefs(name) as StateSharedPreferencesWrapper
-        existing.replacePreferences(ModuleEntry.instance.getRemotePreferences(name))
+        val existing = createPrefs(name)
+        val remote = fetchRemotePreferencesOrNull(name)
+        if (remote != null) {
+            existing.replacePreferences(remote)
+        }
         return existing
     }
+
+    private fun fetchRemotePreferencesOrNull(name: String): SharedPreferences? =
+        runCatching { ModuleEntry.instance.getRemotePreferences(name) }
+            .onFailure { Log.w(TAG, "Failed to load remote preferences: $name", it) }
+            .getOrNull()
 
     /* ---------------- package style cache ---------------- */
 
@@ -307,6 +359,7 @@ object LyricPrefs {
          *
          * @return 已根据偏好状态同步的最新样式
          */
+        @Synchronized
         fun getStyle(): PackageStyle {
             if (prefs.hasChanged()) {
                 prefs.reload()
@@ -493,6 +546,36 @@ object LyricPrefs {
         ) {
             prefs.unregisterOnSharedPreferenceChangeListener(listener)
         }
+    }
+
+    /**
+     * 远程偏好在启动极早期不可用时的只读空占位实现，防止单例初始化崩溃。
+     */
+    internal object EmptySharedPreferences : SharedPreferences {
+        private val noOpEditor = object : SharedPreferences.Editor {
+            override fun putString(key: String?, value: String?) = this
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = this
+            override fun putInt(key: String?, value: Int) = this
+            override fun putLong(key: String?, value: Long) = this
+            override fun putFloat(key: String?, value: Float) = this
+            override fun putBoolean(key: String?, value: Boolean) = this
+            override fun remove(key: String?) = this
+            override fun clear() = this
+            override fun commit(): Boolean = false
+            override fun apply() = Unit
+        }
+
+        override fun getAll(): MutableMap<String, *> = mutableMapOf<String, Any>()
+        override fun getString(key: String?, defValue: String?): String? = defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+        override fun getInt(key: String?, defValue: Int): Int = defValue
+        override fun getLong(key: String?, defValue: Long): Long = defValue
+        override fun getFloat(key: String?, defValue: Float): Float = defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = defValue
+        override fun contains(key: String?): Boolean = false
+        override fun edit(): SharedPreferences.Editor = noOpEditor
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
     }
 
     /**

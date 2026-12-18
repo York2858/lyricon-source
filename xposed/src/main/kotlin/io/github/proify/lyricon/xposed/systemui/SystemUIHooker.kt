@@ -17,8 +17,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.UserManager
 import android.util.Log
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.core.view.doOnAttach
 import io.github.proify.android.extensions.deflate
 import io.github.proify.android.extensions.json
@@ -55,6 +57,7 @@ import io.github.proify.lyricon.xposed.systemui.util.NotificationCoverHelper
 import io.github.proify.lyricon.xposed.systemui.util.SystemUIMediaUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -67,8 +70,14 @@ object SystemUIHooker : PackageHooker() {
     private const val TAG = "SystemUIHooker"
 
     private const val TEST_CRASH = false
+    private const val INITIAL_SUBSCRIBER_RETRY_MS = 2_000L
+    private const val MAX_SUBSCRIBER_RETRY_MS = 30_000L
     private var isSafeMode = false
     private var isAppCreated = false
+    private var coreServiceDisabled = false
+    private var userUnlockedReceiverRegistered = false
+    private var subscriberReconnectJob: Job? = null
+    private var subscriberRetryDelayMs = INITIAL_SUBSCRIBER_RETRY_MS
 
     var subscriber: LyriconSubscriber? = null
         private set
@@ -119,14 +128,18 @@ object SystemUIHooker : PackageHooker() {
             return
         }
 
-        CrashDetector.getInstance(context).apply {
-            record()
-            // 检测到多次连续崩溃时进入安全模式，停止后续注入
-            if (isContinuousCrash()) {
-                isSafeMode = true
-                YLog.error(TAG, "检测到连续崩溃，已停止hook")
+        runCatching {
+            CrashDetector.getInstance(context).apply {
+                record()
+                // 检测到多次连续崩溃时进入安全模式，停止后续注入
+                if (isContinuousCrash()) {
+                    isSafeMode = true
+                    YLog.error(TAG, "检测到连续崩溃，已停止hook")
+                }
+                if (isSafeMode) reset()
             }
-            if (isSafeMode) reset()
+        }.onFailure {
+            YLog.warning(TAG, "CrashDetector unavailable during startup: ${it.message}")
         }
 
         initCrashDataChannel()
@@ -145,10 +158,21 @@ object SystemUIHooker : PackageHooker() {
             return
         }
 
+        runCatching { ScreenStateMonitor.initialize(context) }
+            .onFailure { YLog.error(TAG, "ScreenStateMonitor init failed", it) }
+        runCatching { StatusBarLyricTouchRouter.initialize(module) }
+            .onFailure { YLog.error(TAG, "StatusBarLyricTouchRouter init failed", it) }
+        runCatching { ViewVisibilityTracker.initialize(module, classLoader) }
+            .onFailure { YLog.error(TAG, "ViewVisibilityTracker init failed", it) }
+        runCatching { StatusBarColorMonitor.initialize(module, classLoader) }
+            .onFailure { YLog.error(TAG, "StatusBarColorMonitor init failed", it) }
+
         StatusBarViewResolver.subscribe {
             YLog.info(TAG, "New status bar view resolved ")
             addStatusBarView(it)
         }
+        // 尽早安装状态栏布局 Hook，避免重启冷启动阶段漏掉早期 status_bar 布局加载
+        StatusBarViewResolver.init(module, context)
 
         initialize()
     }
@@ -160,14 +184,15 @@ object SystemUIHooker : PackageHooker() {
         YLog.info(TAG, "onInit")
         val context = appContext ?: return
 
-        io.github.proify.lyricon.xposed.systemui.hook.CleartextHostPolicy.initialize(module)
-        ScreenStateMonitor.initialize(context)
-        installMediaPreviousInterception(context)
+        runCatching { io.github.proify.lyricon.xposed.systemui.hook.CleartextHostPolicy.initialize(module) }
+            .onFailure { YLog.error(TAG, "CleartextHostPolicy init failed", it) }
+        runCatching { installMediaPreviousInterception(context) }
+            .onFailure { YLog.error(TAG, "installMediaPreviousInterception failed", it) }
         // OplusMediaFavoriteHooker.initialize(module, classLoader) // 控制中心小卡片爱心暂不启用
-        OplusLockscreenMediaFavoriteHooker.initialize(module, classLoader, context)
-        StatusBarLyricTouchRouter.initialize(module)
-        NotificationCoverHelper.initialize()
-        ViewVisibilityTracker.initialize(module, classLoader)
+        runCatching { OplusLockscreenMediaFavoriteHooker.initialize(module, classLoader, context) }
+            .onFailure { YLog.error(TAG, "OplusLockscreenMediaFavoriteHooker init failed", it) }
+        runCatching { NotificationCoverHelper.initialize() }
+            .onFailure { YLog.error(TAG, "NotificationCoverHelper init failed", it) }
         initDataChannel()
 
         // 提前初始化歌词控制器：必须在播放器数据到达前完成 LyricDataHub 监听注册
@@ -175,42 +200,48 @@ object SystemUIHooker : PackageHooker() {
 
         initLyriconService()
 
-        StatusBarDisableHooker.inject(module, classLoader)
-        StatusBarDisableHooker.addListener(object :
-            StatusBarDisableHooker.OnStatusBarDisableListener {
-            override fun onDisableStateChanged(shouldHide: Boolean, animate: Boolean) {
-                if (currentSystemInfoDisabled == shouldHide) return
-                currentSystemInfoDisabled = shouldHide
-                applyLyricMode()
-            }
-        })
+        runCatching {
+            StatusBarDisableHooker.inject(module, classLoader)
+            StatusBarDisableHooker.addListener(object :
+                StatusBarDisableHooker.OnStatusBarDisableListener {
+                override fun onDisableStateChanged(shouldHide: Boolean, animate: Boolean) {
+                    if (currentSystemInfoDisabled == shouldHide) return
+                    currentSystemInfoDisabled = shouldHide
+                    applyLyricMode()
+                }
+            })
+        }.onFailure { YLog.error(TAG, "StatusBarDisableHooker init failed", it) }
 
-        FloatingLyricController.initialize(context, LyricPrefs.floatingLyricStyle)
+        runCatching {
+            FloatingLyricController.initialize(context, LyricPrefs.floatingLyricStyle)
+        }.onFailure { YLog.error(TAG, "FloatingLyricController init failed", it) }
         applyLyricMode()
 
-        StatusBarColorMonitor.initialize(module, classLoader)
-        AiTranslator.init(context)
-        FavoriteVoiceAnnouncer.importLegacySettings(context)
-        SystemUIMediaUtils.init(context)
-        StatusBarViewResolver.init(module, context)
+        runCatching { AiTranslator.init(context) }
+            .onFailure { YLog.error(TAG, "AiTranslator init failed", it) }
+        runCatching { FavoriteVoiceAnnouncer.importLegacySettings(context) }
+            .onFailure { YLog.error(TAG, "FavoriteVoiceAnnouncer init failed", it) }
+        runCatching { SystemUIMediaUtils.init(context) }
+            .onFailure { YLog.error(TAG, "SystemUIMediaUtils init failed", it) }
+
+        registerUserUnlockedReceiver(context)
+        scheduleStartupRecovery(context)
     }
 
     private fun initLyriconService() {
         val context = appContext ?: return
         NeutronLyricWriteback.initialize(context)
 
-        val service = ModuleEntry.instance
-        val defaultSp = service.getRemotePreferences("default")
-        val coreServiceDisable = defaultSp.getBoolean("core_service_disable", false)
+        coreServiceDisabled = readCoreServiceDisabled()
 
-        if (!coreServiceDisable) {
+        if (!coreServiceDisabled) {
             BridgeCentral.initialize(context)
             BridgeCentral.sendBootCompleted()
         } else {
             YLog.info(TAG, "已禁用内置中心服务")
         }
 
-        val subscriber = LyriconFactory.createSubscriber(appContext!!)
+        val subscriber = LyriconFactory.createSubscriber(context)
         this.subscriber = subscriber
         LyricDataHub.bindSubscriber(subscriber)
 
@@ -219,24 +250,129 @@ object SystemUIHooker : PackageHooker() {
         subscriber.addConnectionListener(object : ConnectionListener {
             override fun onConnected(subscriber: LyriconSubscriber) {
                 YLog.info(TAG, "lyriconSubscriber onConnected")
+                resetSubscriberReconnect()
             }
 
             override fun onReconnected(subscriber: LyriconSubscriber) {
                 YLog.info(TAG, "lyriconSubscriber onReconnected")
+                resetSubscriberReconnect()
             }
 
             override fun onDisconnected(subscriber: LyriconSubscriber) {
                 YLog.info(TAG, "lyriconSubscriber onDisconnected")
+                scheduleSubscriberReconnect()
             }
 
             override fun onConnectTimeout(subscriber: LyriconSubscriber) {
                 YLog.info(TAG, "lyriconSubscriber onConnectTimeout")
+                scheduleSubscriberReconnect()
             }
-
         })
         mainCoroutineScope.launch {
-            delay(2000)
+            delay(500)
             subscriber.register()
+        }
+    }
+
+    private fun readCoreServiceDisabled(): Boolean = runCatching {
+        ModuleEntry.instance.getRemotePreferences("default")
+            .getBoolean("core_service_disable", false)
+    }.onFailure {
+        YLog.warning(TAG, "Failed to read core_service_disable, defaulting to false: ${it.message}")
+    }.getOrDefault(false)
+
+    private fun resetSubscriberReconnect() {
+        subscriberRetryDelayMs = INITIAL_SUBSCRIBER_RETRY_MS
+        subscriberReconnectJob?.cancel()
+        subscriberReconnectJob = null
+    }
+
+    private fun scheduleSubscriberReconnect() {
+        if (subscriberReconnectJob?.isActive == true) return
+        val delayMs = subscriberRetryDelayMs
+        subscriberRetryDelayMs = (subscriberRetryDelayMs * 2).coerceAtMost(MAX_SUBSCRIBER_RETRY_MS)
+        subscriberReconnectJob = mainCoroutineScope.launch {
+            delay(delayMs)
+            subscriberReconnectJob = null
+            YLog.info(TAG, "Retrying lyriconSubscriber registration after ${delayMs}ms")
+            subscriber?.register()
+        }
+    }
+
+    private fun registerUserUnlockedReceiver(context: Context) {
+        if (userUnlockedReceiverRegistered) return
+        userUnlockedReceiverRegistered = true
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                if (intent?.action != Intent.ACTION_USER_UNLOCKED) return
+                YLog.info(TAG, "ACTION_USER_UNLOCKED received, refreshing preferences and bridge")
+                onUserUnlocked(context)
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                receiver,
+                IntentFilter(Intent.ACTION_USER_UNLOCKED),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        }.onFailure {
+            YLog.error(TAG, "Failed to register ACTION_USER_UNLOCKED receiver", it)
+        }
+    }
+
+    private fun isUserUnlocked(context: Context): Boolean = runCatching {
+        context.getSystemService(UserManager::class.java)?.isUserUnlocked ?: true
+    }.getOrDefault(true)
+
+    private fun scheduleStartupRecovery(context: Context) {
+        mainCoroutineScope.launch {
+            delay(1_500)
+            if (StatusBarViewManager.controllers.isEmpty()) {
+                StatusBarViewResolver.discoverExisting(context)
+            }
+            delay(3_500)
+            if (StatusBarViewManager.controllers.isEmpty()) {
+                StatusBarViewResolver.discoverExisting(context)
+            }
+            if (isUserUnlocked(context)) {
+                refreshPreferencesAndViews(context, reprocessSong = false)
+                if (!coreServiceDisabled) {
+                    BridgeCentral.sendBootCompleted()
+                }
+            }
+        }
+    }
+
+    private fun onUserUnlocked(context: Context) {
+        runCatching { Directory.initialize(context) }
+        coreServiceDisabled = readCoreServiceDisabled()
+        if (!coreServiceDisabled) {
+            BridgeCentral.initialize(context)
+            BridgeCentral.sendBootCompleted()
+        }
+        resetSubscriberReconnect()
+        subscriber?.register()
+        refreshPreferencesAndViews(context, reprocessSong = true)
+    }
+
+    private fun refreshPreferencesAndViews(context: Context, reprocessSong: Boolean) {
+        StatusBarViewManager.runOnMainThread {
+            LyricPrefs.reloadAllPrefs()
+            runCatching { OplusLockscreenMediaFavoriteHooker.onPreferenceChanged() }
+            if (StatusBarViewManager.controllers.isEmpty()) {
+                StatusBarViewResolver.discoverExisting(context)
+            }
+            val lyricStyle = LyricPrefs.getLyricStyle()
+            StatusBarViewManager.forEach {
+                it.checkLyricViewExists()
+                it.updateLyricStyle(lyricStyle)
+            }
+            FloatingLyricController.updateLyricStyle(LyricPrefs.floatingLyricStyle)
+            applyLyricMode()
+        }
+        if (reprocessSong) {
+            LyricDataHub.reprocessCurrentSong()
         }
     }
 
@@ -291,8 +427,7 @@ object SystemUIHooker : PackageHooker() {
                 YLog.info(TAG, "App requested lyric style update")
 
                 StatusBarViewManager.runOnMainThread {
-                    LyricPrefs.reloadFloatingPrefs()
-                    LyricPrefs.reloadBasePrefs()
+                    LyricPrefs.reloadAllPrefs()
                     if (data.containsKey("lyric_style_base_width")) {
                         LyricPrefs.baseStyle.loadWidths(data.keySet().associateWith { data.getFloat(it) })
                     }
@@ -329,8 +464,16 @@ object SystemUIHooker : PackageHooker() {
     private fun addStatusBarView(view: ViewGroup) {
         view.doOnAttach {
             val target = view.rootView as? ViewGroup ?: return@doOnAttach
-            val controller = StatusBarViewController(target, LyricPrefs.getLyricStyle())
-            StatusBarViewManager.add(controller)
+            StatusBarViewManager.pruneDetached(except = target)
+
+            val existing = StatusBarViewManager.findByRoot(target)
+            if (existing != null) {
+                YLog.info(TAG, "Status bar reinflated on existing root, refreshing controller")
+                existing.onStatusBarReinflated(LyricPrefs.getLyricStyle())
+            } else {
+                val controller = StatusBarViewController(target, LyricPrefs.getLyricStyle())
+                StatusBarViewManager.add(controller)
+            }
 
             // 控制器创建时机晚于 applyLyricMode 的首次执行，需在此补一次以继承当前显示模式
             applyLyricMode()

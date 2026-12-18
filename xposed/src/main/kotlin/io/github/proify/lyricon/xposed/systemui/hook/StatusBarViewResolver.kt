@@ -10,10 +10,13 @@ package io.github.proify.lyricon.xposed.systemui.hook
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.proify.lyricon.xposed.logger.YLog
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * 状态栏视图解析工具类 (StatusBarViewResolver)
@@ -26,7 +29,8 @@ object StatusBarViewResolver {
      */
     typealias OnViewResolvedListener = (statusBarRoot: ViewGroup) -> Unit
 
-    private val registry = mutableListOf<OnViewResolvedListener>()
+    private val registry = CopyOnWriteArrayList<OnViewResolvedListener>()
+    @Volatile
     private var isInitialized = false
 
     /**
@@ -35,9 +39,7 @@ object StatusBarViewResolver {
      * @param listener 接收 ViewGroup 的回调函数
      */
     fun subscribe(listener: OnViewResolvedListener) {
-        if (!registry.contains(listener)) {
-            registry.add(listener)
-        }
+        registry.addIfAbsent(listener)
     }
 
     /**
@@ -98,6 +100,43 @@ object StatusBarViewResolver {
         } catch (t: Throwable) {
             YLog.error("StatusBarViewResolver", "Error during LayoutInflater inflation hook", t)
         }
+    }
+
+    /**
+     * 兜底扫描已附着到 WindowManagerGlobal 的状态栏根视图。
+     *
+     * 重启或冷启动阶段，如果 SystemUI 在 LayoutInflater Hook 安装前已完成 status_bar 布局加载，
+     * 通过 WindowManagerGlobal 找回 TYPE_STATUS_BAR 窗口根视图并补发给订阅者。
+     */
+    @SuppressLint("PrivateApi", "DiscouragedApi")
+    fun discoverExisting(context: Context): Boolean {
+        return runCatching {
+            val wmgClass = Class.forName("android.view.WindowManagerGlobal")
+            val wmg = wmgClass.getMethod("getInstance").invoke(null) ?: return false
+            val viewsField = wmgClass.getDeclaredField("mViews").apply { isAccessible = true }
+            val paramsField = wmgClass.getDeclaredField("mParams").apply { isAccessible = true }
+            val views = (viewsField.get(wmg) as? List<*>)?.toList().orEmpty()
+            val params = (paramsField.get(wmg) as? List<*>)?.toList().orEmpty()
+
+            val statusBarId = context.resources.getIdentifier("status_bar", "id", context.packageName)
+            var found = false
+            for (i in views.indices) {
+                val root = views[i] as? ViewGroup ?: continue
+                if (!root.isAttachedToWindow) continue
+                val lp = params.getOrNull(i) as? WindowManager.LayoutParams
+                val isStatusBarWindow = lp?.type == WindowManager.LayoutParams.TYPE_STATUS_BAR
+                val statusBarChild = if (statusBarId != 0) root.findViewById<View>(statusBarId) else null
+                if (isStatusBarWindow || statusBarChild is ViewGroup) {
+                    val resolved = (statusBarChild as? ViewGroup) ?: root
+                    YLog.info("StatusBarViewResolver", "Discovered existing status bar window: $resolved")
+                    notifyAll(resolved)
+                    found = true
+                }
+            }
+            found
+        }.onFailure {
+            YLog.warning("StatusBarViewResolver", "discoverExisting failed: ${it.message}")
+        }.getOrDefault(false)
     }
 
     private fun notifyAll(view: ViewGroup) {

@@ -93,6 +93,7 @@ internal class RegistrationCoordinator(
         scheduleTimeout()
         context.sendBroadcast(Intent(ACTION_REGISTER_PROVIDER).apply {
             setPackage(centralPackageName)
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(
                 ProviderConstants.EXTRA_BUNDLE,
                 Bundle().apply {

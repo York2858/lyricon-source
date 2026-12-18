@@ -28,6 +28,7 @@ import io.github.proify.lyricon.lyric.style.TextStyle
 import io.github.proify.lyricon.statusbarlyric.StatusBarLyric
 import io.github.proify.lyricon.statusbarlyric.StatusColor
 import io.github.proify.lyricon.xposed.logger.YLog
+import io.github.proify.lyricon.xposed.systemui.SystemUIHooker
 import io.github.proify.lyricon.xposed.systemui.hook.ClockViewFinder
 import io.github.proify.lyricon.xposed.systemui.hook.OplusCapsuleHooker
 import io.github.proify.lyricon.xposed.systemui.hook.StatusBarLyricTouchRouter
@@ -84,6 +85,18 @@ class StatusBarViewController(
 
     private var layoutUpdatePending = false
 
+    private val recheckAttachTask = Runnable {
+        if (!statusBarView.isAttachedToWindow) return@Runnable
+        rebindClockViewIfNeeded()
+        if (!lyricView.isAttachedToWindow || !isAttachedToCurrentAnchorParent(currentLyricStyle.basicStyle.anchor)) {
+            checkLyricViewExists()
+        }
+        if (lyricView.isAttachedToWindow) {
+            LyricViewController.syncController(this)
+            SystemUIHooker.applyLyricMode()
+        }
+    }
+
     private val layoutUpdateTask = Runnable {
         layoutUpdatePending = false
         lyricView.setOplusCapsuleVisibility(OplusCapsuleHooker.isShowing(statusBarView))
@@ -126,6 +139,7 @@ class StatusBarViewController(
 
         statusBarView.doOnAttach {
             checkLyricViewExists()
+            LyricViewController.syncController(this)
             StatusBarLyricTouchRouter.register(this)
         }
         YLog.info(tag = TAG, "Lyric view created for $statusBarView")
@@ -136,6 +150,7 @@ class StatusBarViewController(
         coverJob?.cancel()
         statusBarView.removeOnAttachStateChangeListener(statusBarAttachListener)
         statusBarView.removeCallbacks(layoutUpdateTask)
+        statusBarView.removeCallbacks(recheckAttachTask)
         statusBarView.viewTreeObserver.removeOnGlobalLayoutListener(onGlobalLayoutListener)
         lyricView.removeOnAttachStateChangeListener(lyricAttachListener)
         ScreenStateMonitor.removeListener(this)
@@ -233,6 +248,7 @@ class StatusBarViewController(
         val needUpdateLocation = lastAnchor != basicStyle.anchor
                 || lastInsertionOrder != basicStyle.insertionOrder
                 || !lyricView.isAttachedToWindow
+                || !isAttachedToCurrentAnchorParent(basicStyle.anchor)
 
         if (needUpdateLocation) {
             YLog.info(
@@ -249,6 +265,21 @@ class StatusBarViewController(
         refreshGestureConfig()
 
         systemStatusBarColor?.let { updateStatusColor(it) }
+    }
+
+    /**
+     * 当 SystemUI 在同一个状态栏窗口根视图内重新 inflate status_bar 布局时调用
+     * （例如重启解锁、深浅色/主题切换、旋屏、ROM 状态栏重载）。
+     */
+    fun onStatusBarReinflated(lyricStyle: LyricStyle) {
+        statusBarView.removeCallbacks(recheckAttachTask)
+        rebindClockViewIfNeeded()
+        lastAnchor = ""
+        lastInsertionOrder = -1
+        updateLyricStyle(lyricStyle)
+        LyricViewController.syncController(this)
+        StatusBarLyricTouchRouter.register(this)
+        StatusBarLyricTouchRouter.updateTouchBounds(this)
     }
 
     private val coverScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -309,10 +340,31 @@ class StatusBarViewController(
     }
 
     fun checkLyricViewExists() {
-        if (lyricView.isAttachedToWindow) return
+        if (lyricView.isAttachedToWindow && isAttachedToCurrentAnchorParent(currentLyricStyle.basicStyle.anchor)) return
         lastAnchor = ""
         lastInsertionOrder = -1
         updateLyricStyle(currentLyricStyle)
+    }
+
+    private fun isAttachedToCurrentAnchorParent(anchor: String): Boolean {
+        val anchorId = context.resources.getIdentifier(anchor, "id", context.packageName)
+        if (anchorId == 0) return lyricView.isAttachedToWindow
+        val anchorView = statusBarView.findViewById<View>(anchorId) ?: return false
+        val anchorParent = anchorView.parent as? ViewGroup ?: return false
+        return lyricView.parent === anchorParent
+    }
+
+    private fun rebindClockViewIfNeeded() {
+        val latestClock = getClockView()
+        if (latestClock === colorMonitorView) return
+        colorMonitorView?.let { StatusBarColorMonitor.unbindClockView(it) }
+        colorMonitorView = latestClock
+        val linkedText = latestClock as? TextView
+        lyricView.logoView.linkedTextView = linkedText
+        lyricView.textView.linkedTextView = linkedText
+        StatusBarColorMonitor.bindStatusBar(statusBarView)
+        StatusBarColorMonitor.bindClockView(latestClock)
+        StatusBarColorMonitor.refresh()
     }
 
     // --- 辅助方法 ---
@@ -409,7 +461,12 @@ class StatusBarViewController(
         override fun onViewDetachedFromWindow(v: View) {
             YLog.info(TAG, "LyricView detached")
             if (!internalRemoveLyricViewFlag) {
-                checkLyricViewExists()
+                // 延迟到当前 detach/re-inflate 周期结束后再检查补挂，
+                // 避免在旧状态栏移除过程中同步回挂到即将销毁的容器或找不到新锚点。
+                statusBarView.removeCallbacks(recheckAttachTask)
+                if (statusBarView.isAttachedToWindow) {
+                    statusBarView.post(recheckAttachTask)
+                }
             } else {
                 YLog.info(TAG, "LyricView detached by internal flag")
             }
@@ -417,8 +474,18 @@ class StatusBarViewController(
     }
 
     private val statusBarAttachListener = object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(v: View) { StatusBarLyricTouchRouter.register(this@StatusBarViewController) }
-        override fun onViewDetachedFromWindow(v: View) { StatusBarLyricTouchRouter.unregister(this@StatusBarViewController) }
+        override fun onViewAttachedToWindow(v: View) {
+            StatusBarLyricTouchRouter.register(this@StatusBarViewController)
+            if (!lyricView.isAttachedToWindow) {
+                statusBarView.removeCallbacks(recheckAttachTask)
+                statusBarView.post(recheckAttachTask)
+            }
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            statusBarView.removeCallbacks(recheckAttachTask)
+            StatusBarLyricTouchRouter.unregister(this@StatusBarViewController)
+        }
     }
 
     override fun onScreenOn() {

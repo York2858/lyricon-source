@@ -43,6 +43,7 @@ internal object LyricGestureActions {
                 LyricGesturePrefs.ACTION_TOGGLE_LYRICS -> anchor.context.sendBroadcast(
                     Intent(AppBridgeConstants.ACTION_TOGGLE_LYRICS)
                         .setClassName(PackageNames.APPLICATION, AppBridgeConstants.LYRIC_GESTURE_RECEIVER)
+                        .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
                 )
                 LyricGesturePrefs.ACTION_OPEN_SYSTEM_MEDIA -> OplusCapsuleHooker.openMediaPanel(anchor)
                 LyricGesturePrefs.ACTION_TOGGLE_FAVORITE -> FavoriteVoiceAnnouncer.toggleCurrent(anchor.context)

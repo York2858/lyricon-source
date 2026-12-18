@@ -16,10 +16,12 @@ import io.github.proify.lyricon.common.util.safe
 /**
  * 闪退检测工具类
  */
-class CrashDetector private constructor(context: Context) {
+class CrashDetector internal constructor(
+    private val prefs: SharedPreferences,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
 
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).safe()
+    private constructor(context: Context) : this(openCrashPrefs(context))
 
     companion object {
         private const val PREFS_NAME = "crash_detector_prefs"
@@ -31,6 +33,17 @@ class CrashDetector private constructor(context: Context) {
 
         @Volatile
         private var instance: CrashDetector? = null
+
+        private fun openCrashPrefs(context: Context): SharedPreferences {
+            val storageContext = runCatching {
+                context.createDeviceProtectedStorageContext()
+            }.getOrDefault(context)
+            return runCatching {
+                storageContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).safe()
+            }.getOrElse {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).safe()
+            }
+        }
 
         fun getInstance(context: Context): CrashDetector {
             return instance ?: synchronized(this) {
@@ -48,12 +61,13 @@ class CrashDetector private constructor(context: Context) {
      */
     fun record() {
         synchronized(lock) {
-            val now = System.currentTimeMillis()
+            val now = clock()
             val currentCount = prefs.getInt(KEY_CRASH_COUNT, 0)
             val firstCrashTime = prefs.getLong(KEY_FIRST_CRASH_TIME, 0L)
 
-            // 判断是否超出时间窗口
-            val isOutOfWindow = (now - firstCrashTime) > TIME_WINDOW_MS
+            // 判断是否超出时间窗口（时钟回拨时同样重置窗口，避免重启前 RTC 同步误判连续崩溃）
+            val elapsed = now - firstCrashTime
+            val isOutOfWindow = elapsed < 0L || elapsed > TIME_WINDOW_MS
 
             val newCount: Int
             val newFirstCrashTime: Long
@@ -80,17 +94,16 @@ class CrashDetector private constructor(context: Context) {
      */
     fun isContinuousCrash(): Boolean {
         synchronized(lock) {
-            val now = System.currentTimeMillis()
+            val now = clock()
             val count = prefs.getInt(KEY_CRASH_COUNT, 0)
             val firstCrashTime = prefs.getLong(KEY_FIRST_CRASH_TIME, 0L)
 
             // 检查是否在时间窗口内且达到阈值
-            val inWindow = (now - firstCrashTime) <= TIME_WINDOW_MS
+            val elapsed = now - firstCrashTime
+            val inWindow = elapsed in 0L..TIME_WINDOW_MS
             val reachedThreshold = count >= CRASH_THRESHOLD
 
-            val result = inWindow && reachedThreshold
-
-            return result
+            return inWindow && reachedThreshold
         }
     }
 
