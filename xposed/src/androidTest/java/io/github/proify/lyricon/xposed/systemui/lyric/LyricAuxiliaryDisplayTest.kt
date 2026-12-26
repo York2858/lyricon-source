@@ -1,6 +1,10 @@
 package io.github.proify.lyricon.xposed.systemui.lyric
 
 import android.graphics.PixelFormat
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import io.github.proify.lyricon.lyric.model.LyricWord
+import io.github.proify.lyricon.lyric.model.lyricMetadataOf
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -187,6 +191,77 @@ class LyricAuxiliaryDisplayTest {
             seekTo(500)
         }
         return view to style
+    }
+
+    @Test fun rubyStaysOnItsBaselineWhileTheBodyRisesAndThePairScrollsTogether() = instrumentation.runOnMainSync {
+        val row = RichLyricLineView(context)
+        val style = LyricViewStyle(auxiliaryLayout = AuxiliaryLineLayout.ROMA_FIRST,
+            primary = TextLook(size = 64f), secondary = TextLook(size = 44f),
+            highlight = Highlight(intArrayOf(Color.WHITE), intArrayOf(Color.WHITE)),
+            gradient = false, wordMotion = WordMotion(cjkLiftFactor = .12f))
+        row.setStyle(style)
+        row.line = source.copy(text = "君の名", roma = "kimi no na",
+            words = listOf(LyricWord(0, 900, text = "君"), LyricWord(900, 1800, text = "の"),
+                LyricWord(1800, 2700, text = "名")))
+        row.secondary.visibility = View.VISIBLE
+        fun layout(width: Int) {
+            row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            row.layout(0, 0, width, row.measuredHeight)
+        }
+        fun bounds(view: View, position: Long): android.graphics.Rect {
+            row.seekTo(position)
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            val rect = android.graphics.Rect()
+            for (y in 0 until view.height) for (x in 0 until view.width) {
+                if (Color.alpha(bitmap.getPixel(x, y)) > 20) rect.union(x, y, x + 1, y + 1)
+            }
+            bitmap.recycle()
+            assertFalse(rect.isEmpty)
+            return rect
+        }
+        layout(600)
+        assertEquals(bounds(row.secondary, 0), bounds(row.secondary, 3100))
+        assertTrue(bounds(row.main, 3100).top < bounds(row.main, 0).top)
+        layout(92)
+        assertTrue(row.main.isOverflow && row.secondary.isOverflow)
+        assertEquals(row.main.lineWidth, row.secondary.lineWidth, .01f)
+        assertTrue(bounds(row.secondary, 2600).right <= 92)
+        row.setStyle(style.copy(primary = TextLook(size = 40f)))
+        layout(300)
+        assertEquals(20f, row.secondary.textSize, .01f)
+        assertFalse(row.main.isOverflow || row.secondary.isOverflow)
+    }
+
+    @Test fun rubySharesColumnWidthAndUsesUnpaddedBaselinesOnBothSurfaces() = instrumentation.runOnMainSync {
+        val data = source.copy(text = "君の", roma = "kimi no", words = listOf(
+            LyricWord(begin = 0, end = 2000, text = "君", metadata = lyricMetadataOf(
+                "lyricon.ruby.0.text" to "kimi", "lyricon.ruby.0.begin" to "500", "lyricon.ruby.0.end" to "1800")),
+            LyricWord(begin = 2000, end = 4000, text = "の", metadata = lyricMetadataOf("lyricon.ruby.0.text" to "no"))
+        ))
+        for (floating in listOf(true, false)) {
+            val (parent, _) = show(floating, preferRoma = true, lyric = data)
+            val row = line(parent)
+            row.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            row.layout(0, 0, row.measuredWidth, row.measuredHeight)
+            assertEquals(row.main.textSize / 2, row.secondary.textSize, .01f)
+            assertEquals(row.main.lineWidth, row.secondary.lineWidth, .01f)
+            fun baseline(v: io.github.proify.lyricon.lyric.view.line.LyricLineView) =
+                v.top + v.height / 2f - (v.textPaint.ascent() + v.textPaint.descent()) / 2
+            assertEquals(baseline(row.secondary) + row.secondary.textPaint.fontMetricsInt.descent,
+                baseline(row.main) + row.main.textPaint.fontMetricsInt.ascent, .51f)
+            val bitmap = Bitmap.createBitmap(row.width, row.height, Bitmap.Config.ARGB_8888)
+            row.seekTo(1000)
+            row.draw(Canvas(bitmap))
+            assertTrue((0 until row.secondary.bottom).any { y ->
+                (0 until row.width).any { x -> Color.alpha(bitmap.getPixel(x, y)) > 0 }
+            })
+            bitmap.recycle()
+            parent.updateDisplayTranslation(displayRoma = false)
+            assertEquals("翻译", line(parent).secondary.model.text)
+        }
     }
 
     @Test fun statusSwitchUpdatesTheCurrentLineAndNeverShowsAThirdLine() = instrumentation.runOnMainSync {

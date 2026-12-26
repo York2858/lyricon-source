@@ -166,12 +166,7 @@ internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
                                 getOrCreateSolidGradientShader(model.width, hlPaint.color)
                             }
                             val maskShader = getOrCreateAlphaMaskShader(model.width, highlightWidth, hlPaint.textSize)
-                            if (lastComposeBase !== baseShader || lastComposeMask !== maskShader) {
-                                cachedComposeShader = ComposeShader(baseShader, maskShader, PorterDuff.Mode.DST_IN)
-                                lastComposeBase = baseShader
-                                lastComposeMask = maskShader
-                            }
-                            hlPaint.shader = cachedComposeShader
+                            hlPaint.shader = maskedShader(baseShader, maskShader)
                         } else {
                             if (isRainbowHl) {
                                 hlPaint.shader = hlRainbowCache.getOrCreate(model.width, hlColors)
@@ -419,17 +414,90 @@ internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
         }
     }
 
-    private fun getOrCreateAlphaMaskShader(totalWidth: Float, highlightWidth: Float, em: Float): Shader {
+    private val still = UnitTransform()
+
+    fun drawRuby(
+        canvas: Canvas, pair: RubyPair, view: LyricLineView, bg: TextPaint, hl: TextPaint,
+        normal: TextPaint, gradient: Boolean
+    ) {
+        val base = pair.base
+        val reading = view === pair.reading
+        val layout = pair.layout
+        val time = base.rubyTime
+        val offset = pair.offset(view.width)
+        val height = view.height
+        val y = view.inkBaseline
+        val width = layout.width
+        if (width <= 0f) return
+        // Upper ruby has a fixed baseline. Only the main ink receives lift and emphasis.
+        val motion = !reading && base.isWordCharMotionEnabled && !base.isScrollOnly
+        val engine = base.effectEngine
+        val feather = if (gradient) ((base.textPaint.descent() - base.textPaint.ascent()) * .5f).coerceAtLeast(1f) else 0f
+        val center = layout.sweepCenter(time, feather)
+        if (motion) engine.beginFrame(width, layout.cursor(time), layout.baseSize, time, 1f)
+        val left = -offset
+        val right = view.width - offset
+        bg.shader = if (isRainbowBg) bgRainbowCache.getOrCreate(width, bgColors) else null
+        val foreground = if (isRainbowHl) hlRainbowCache.getOrCreate(width, hlColors) else null
+        canvas.withSave {
+            translate(offset, 0f)
+            for (cell in layout.cells) {
+                if (cell.right < left - layout.baseSize || cell.left > right + layout.baseSize) continue
+                val column = cell.column
+                val text = if (reading) cell.reading else column.text
+                val x = if (reading) cell.readingX else cell.baseX
+                val advance = if (reading) cell.readingWidth else cell.baseWidth
+                if (advance <= 0f) continue
+                if (view.isScrollOnly) {
+                    drawText(text, x, y, normal)
+                    continue
+                }
+                val word = base.model.words.getOrNull(column.wordIndex)
+                val transform = if (motion && word != null) engine.prepareUnit(
+                    word.textOffset, column.text.length, cell.baseX, cell.baseX + cell.baseWidth,
+                    word.isCjk, column.begin, column.end,
+                    word.emphasisGroup?.takeIf { column.text == word.text }, word.emphasisCharOffset
+                ) else still
+                val maskCenter = cell.left + center - cell.distanceBefore
+                val edge = maskCenter + feather / 2f
+                val bgStart = if (gradient) left else maxOf(left, edge)
+                if (bgStart < right) drawUnit(canvas, text, 0, text.length, x, x + advance,
+                    bgStart, right, height, y, bg, transform, true)
+                if (edge <= left || edge < x - layout.baseSize) continue
+                hl.shader = foreground
+                if (gradient && maskCenter - feather / 2f < x + advance + layout.baseSize) {
+                    val color = foreground ?: getOrCreateSolidGradientShader(width, hl.color)
+                    hl.shader = maskedShader(color, alphaMask(feather, edge))
+                }
+                drawUnit(canvas, text, 0, text.length, x, x + advance,
+                    left, minOf(edge, right), height, y, hl, transform, !gradient)
+            }
+        }
+        hl.shader = null
+    }
+
+    private fun maskedShader(color: Shader, mask: Shader): Shader {
+        if (lastComposeBase !== color || lastComposeMask !== mask) {
+            cachedComposeShader = ComposeShader(color, mask, PorterDuff.Mode.DST_IN)
+            lastComposeBase = color
+            lastComposeMask = mask
+        }
+        return checkNotNull(cachedComposeShader)
+    }
+
+    private fun alphaMask(feather: Float, edge: Float): Shader {
         val mask = cachedAlphaMaskShader ?: LinearGradient(
             0f, 0f, 1f, 0f, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP
         ).also { cachedAlphaMaskShader = it }
-        val feather = (em * .35f).coerceAtLeast(1f)
-        // Let the trailing edge clear the final glyph when the line finishes.
-        val end = highlightWidth * (1f + feather / totalWidth)
         maskMatrix.setScale(feather, 1f)
-        maskMatrix.postTranslate(end - feather, 0f)
+        maskMatrix.postTranslate(edge - feather, 0f)
         mask.setLocalMatrix(maskMatrix)
         return mask
+    }
+
+    private fun getOrCreateAlphaMaskShader(totalWidth: Float, highlightWidth: Float, em: Float): Shader {
+        val feather = (em * .35f).coerceAtLeast(1f)
+        return alphaMask(feather, highlightWidth * (1f + feather / totalWidth))
     }
 
     private fun getOrCreateSolidGradientShader(width: Float, color: Int): Shader {

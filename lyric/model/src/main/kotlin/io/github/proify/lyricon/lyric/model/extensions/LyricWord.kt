@@ -134,7 +134,8 @@ private fun List<LyricWord>.mergeAsciiWordFragments(): List<LyricWord> {
 }
 
 private fun LyricWord.canMergeAsciiWordFragmentWith(next: LyricWord): Boolean =
-    text.isAsciiWordFragment() && next.text.isAsciiWordFragment() && end == next.begin
+    text.isAsciiWordFragment() && next.text.isAsciiWordFragment() && end == next.begin &&
+        metadata?.get("lyricon.ruby.0.text") == null && next.metadata?.get("lyricon.ruby.0.text") == null
 
 private fun String?.isAsciiWordFragment(): Boolean =
     !isNullOrEmpty() && all { it.isLetterOrDigit() && it.code < 128 }

@@ -45,7 +45,10 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
     val model: LyricModel get() = _model
     private var _model: LyricModel = emptyLyricModel()
 
-    val lineWidth: Float get() = _model.width
+    internal var rubyPair: RubyPair? = null
+    internal val inkBaseline: Float get() = measuredHeight / 2f - (textPaint.ascent() + textPaint.descent()) / 2f
+    internal val rubyTime: Long get() = syncRenderer.timeMs
+    val lineWidth: Float get() = rubyPair?.layout?.width ?: _model.width
 
     val isPlainText: Boolean get() = _model.isPlainText
     val isWordSync: Boolean get() = !isPlainText
@@ -149,7 +152,10 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
         onFrame = { deltaNanos ->
             activeRenderer.step(deltaNanos, _model, lineState, measuredWidth)
         },
-        requestInvalidate = { postInvalidateOnAnimation() },
+        requestInvalidate = {
+            postInvalidateOnAnimation()
+            rubyPair?.let { if (it.base === this) it.reading.postInvalidateOnAnimation() }
+        },
         shouldRun = { isAttachedToWindow && isShown && windowVisibility == VISIBLE && animationsEnabled && !playbackPaused },
         needsFrame = { activeRenderer.needsFrame },
     )
@@ -271,7 +277,7 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
 
     fun updatePosition(posMs: Long) {
         if (isWordSync) {
-            if (syncRenderer.isScrollOnly && !isOverflow) return
+            if (syncRenderer.isScrollOnly && !isOverflow && rubyPair == null) return
             if (playbackPaused) {
                 seekTo(posMs)
                 return
@@ -303,6 +309,7 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
     }
 
     fun reset() {
+        rubyPair = null
         animator.stop()
         lineState.reset()
         scrollRenderer.reset(lineState)
@@ -327,6 +334,7 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
     }
 
     override fun onDraw(canvas: Canvas) {
+        rubyPair?.let { lineState.scrollOffset = it.offset(measuredWidth) }
         activeRenderer.draw(canvas, _model, textPaint, lineState, measuredWidth, measuredHeight)
     }
 

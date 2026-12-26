@@ -62,6 +62,7 @@ internal class WordSyncRenderer(private val view: LyricLineView) : LineRenderer 
      * 出现低帧率；本时钟在 progressAnimator 播放动画期间逐帧外推（60fps），
      * 并通过 [seek]/[update] 校准到真实播放进度。
      */
+    internal val timeMs get() = playbackClockMs
     private var playbackClockMs = 0L
 
     /** 外推时钟的纳秒余量：避免每帧整数截断导致特效时钟滞后（60fps 下约 4%）。 */
@@ -200,6 +201,11 @@ internal class WordSyncRenderer(private val view: LyricLineView) : LineRenderer 
         viewWidth: Int,
         viewHeight: Int
     ) {
+        val pair = view.rubyPair
+        if (pair != null) {
+            textDrawer.drawRuby(canvas, pair, view, bgPaint, hlPaint, paint, isGradientEnabled)
+            return
+        }
         textDrawer.draw(
             canvas, model, viewWidth, viewHeight,
             state.scrollOffset, model.width > viewWidth,

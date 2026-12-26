@@ -10,6 +10,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.view.Gravity
+import android.view.View
+import io.github.proify.lyricon.lyric.model.LyricWord
+import io.github.proify.lyricon.lyric.view.line.RubyAlignment
+import io.github.proify.lyricon.lyric.view.line.RubyColumn
+import io.github.proify.lyricon.lyric.view.line.RubyLayout
+import io.github.proify.lyricon.lyric.view.line.RubyPair
+import kotlin.math.roundToInt
 import android.widget.LinearLayout
 import androidx.core.graphics.withScale
 import androidx.core.view.forEach
@@ -143,6 +150,7 @@ class RichLyricLineView(
     }
 
     private var secondarySize = 0f
+    private var columns: List<RubyColumn>? = null
 
     private fun updateReadingLayout() {
         val reading = secondary.model.metadata?.getBoolean("roma") == true
@@ -153,8 +161,7 @@ class RichLyricLineView(
         }
         secondary.alpha = if (reading) .78f else 1f
         if (secondarySize > 0f) {
-            val sp = resources.displayMetrics.scaledDensity
-            val size = if (reading) (secondarySize * .9f).coerceIn(8f * sp, 44f * sp) else secondarySize
+            val size = if (reading) main.textSize * .5f else secondarySize
             secondary.setTextSize(size)
         }
     }
@@ -221,6 +228,17 @@ class RichLyricLineView(
         val width = MeasureSpec.getSize(wSpec)
         val widthMode = MeasureSpec.getMode(wSpec)
         val unlimitedHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        val reading = secondary.visibility != View.GONE && secondary.model.metadata?.getBoolean("roma") == true
+        if (reading) secondary.setTextSize(main.textSize * .5f)
+        val pair = if (reading) columns?.let {
+            main.rubyPair?.takeIf { pair -> pair.matchesFonts() }
+                ?: RubyPair(RubyLayout(it, main.textSize, main.textPaint::measureText, secondary.textPaint::measureText),
+                    main, secondary)
+        } else null
+        main.rubyPair = pair
+        secondary.rubyPair = pair
+        val params = secondary.layoutParams as LayoutParams
+        params.bottomMargin = 0
         fun measureContent(scale: Float) {
             val logicalWidth = if (scale > 0f) ceil(width / scale).toInt() else width
             super.onMeasure(MeasureSpec.makeMeasureSpec(logicalWidth, widthMode), unlimitedHeight)
@@ -230,6 +248,13 @@ class RichLyricLineView(
         // translation only what remains. Measure every row at its full animated
         // height first, then fit the complete stack into the status bar together.
         measureContent(renderScale)
+        if (reading) {
+            // LyricKt stacks two includePad=false layouts. Overlap only the reserved
+            // animation space, keeping the ruby descent exactly above the base ascent.
+            val baselineGap = secondary.textPaint.fontMetricsInt.descent - main.textPaint.fontMetricsInt.ascent
+            params.bottomMargin = (baselineGap - (secondary.measuredHeight - secondary.inkBaseline + main.inkBaseline)).roundToInt()
+            if (params.bottomMargin != 0) measureContent(renderScale)
+        }
         val contentHeight = measuredHeight
         val desiredHeight = maxOf(contentHeight, ceil(contentHeight * renderScale).toInt())
         val height = resolveSize(desiredHeight, hSpec)
@@ -241,7 +266,7 @@ class RichLyricLineView(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         secondary.translationX = 0f
-        if (secondary.model.metadata?.getBoolean("roma") != true || main.isOverflow || secondary.isOverflow) return
+        if (main.rubyPair != null || secondary.model.metadata?.getBoolean("roma") != true || main.isOverflow || secondary.isOverflow) return
         // Anchor the reading to the spoken text, excluding surrounding quotes and symbols.
         fun LyricLineView.contentCenter(): Float {
             val value = if (isWordSync) model.wordText else model.text
@@ -298,10 +323,20 @@ class RichLyricLineView(
         oldLine = line
 
         val mainResult = assembler.buildMain(line)
-        main.setLyric(mainResult.line)
-        main.isScrollOnly = mainResult.isScrollOnly
-
         val secResult = assembler.buildSecondary(line)
+        main.rubyPair = null
+        secondary.rubyPair = null
+        val base = mainResult.line
+        val source = line
+        columns = if (source != null && secResult.line.metadata?.getBoolean("roma") == true) {
+            val words = base.words?.takeIf { it.isNotEmpty() }
+                ?: listOf(LyricWord(begin = base.begin, end = base.end, text = base.text))
+            val timed = source.secondaryWords?.takeIf { source.secondary?.trim() == source.roma?.trim() }
+            RubyAlignment.plan(words, source.roma.orEmpty(), timed)?.also { base.words = words }
+        } else null
+        main.setLyric(base)
+        main.isScrollOnly = mainResult.isScrollOnly || (columns != null && source?.words.isNullOrEmpty() && !enableRelativeProgress)
+
         alwaysShowSecondary = secResult.alwaysShow
         secondary.visibleIfChanged = secResult.alwaysShow
         secondary.setLyric(secResult.line)

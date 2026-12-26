@@ -8,10 +8,22 @@ package io
 
 import io.github.proify.lyricon.lyric.model.LyricWord
 import io.github.proify.lyricon.lyric.model.extensions.normalize
+import io.github.proify.lyricon.lyric.model.lyricMetadataOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LyricWordNormalizeTest {
+    @Test
+    fun preservesRubyAnchorsAcrossAdjacentAsciiFragments() {
+        val words = listOf(
+            LyricWord(begin = 0, end = 200, text = "hel"),
+            LyricWord(begin = 200, end = 400, text = "lo", metadata = lyricMetadataOf("lyricon.ruby.0.text" to "ləʊ"))
+        )
+        val result = words.normalize()
+        assertEquals(2, result.size)
+        assertEquals("ləʊ", result[1].metadata?.get("lyricon.ruby.0.text"))
+    }
+
 
     @Test
     fun mergesAdjacentAsciiFragmentsWithoutSpace() {
