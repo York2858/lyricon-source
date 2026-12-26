@@ -228,6 +228,12 @@ fun TextPage(
                     onCheckedChange = { isExtractCoverColorForSecondary = it }
                 )
 
+                // 副行独立跟随彩虹渐变（状态栏与悬浮窗均可用）
+                var isRainbowColorForSecondary by rememberBooleanPreference(
+                    sharedPreferences = preferences,
+                    key = "lyric_style_text_enable_rainbow_color_secondary",
+                    defaultValue = TextStyle.Defaults.ENABLE_RAINBOW_COLOR_FOR_SECONDARY
+                )
                 var isRainbowColorEnabled by rememberBooleanPreference(
                     sharedPreferences = preferences,
                     key = "lyric_style_text_enable_rainbow_color",
@@ -240,25 +246,16 @@ fun TextPage(
                     onCheckedChange = {
                         isRainbowColorEnabled = it
                         if (it) {
+                            isRainbowColorForSecondary = true
                             preferences.editCommit {
                                 putBoolean("lyric_style_text_enable_custom_color", false)
                                 putBoolean("lyric_style_text_extract_cover_color", false)
                                 putBoolean("lyric_style_text_extract_cover_gradient", false)
                             }
-                        } else {
-                            preferences.editCommit {
-                                putBoolean("lyric_style_text_enable_rainbow_color_secondary", false)
-                            }
                         }
                     }
                 )
 
-                // 副行独立跟随彩虹渐变（状态栏与悬浮窗均可用）
-                var isRainbowColorForSecondary by rememberBooleanPreference(
-                    sharedPreferences = preferences,
-                    key = "lyric_style_text_enable_rainbow_color_secondary",
-                    defaultValue = TextStyle.Defaults.ENABLE_RAINBOW_COLOR_FOR_SECONDARY
-                )
                 SwitchPreference(
                     checked = isRainbowColorForSecondary,
                     title = stringResource(R.string.item_text_enable_rainbow_color_secondary),

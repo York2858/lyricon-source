@@ -104,12 +104,8 @@ internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
         val y = (viewHeight / 2f) + baselineOffset
         try {
             canvas.withSave {
-                val xOffset = when {
-                    isOverflow -> scrollX
-                    model.isAlignedRight -> viewWidth - model.width
-                    isCenterAligned -> (viewWidth - model.width) / 2f
-                    else -> 0f
-                }
+                val xOffset = if (isOverflow) scrollX
+                    else lineOrigin(viewWidth - model.width, model.isAlignedRight, isCenterAligned)
                 translate(xOffset, 0f)
                 // Keep expanded edge glyphs inside the real viewport, rather than cutting
                 // them at the untransformed start/end of the lyric's advance width.

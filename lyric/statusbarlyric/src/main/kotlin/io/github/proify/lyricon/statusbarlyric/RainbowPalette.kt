@@ -7,6 +7,7 @@
 package io.github.proify.lyricon.statusbarlyric
 
 import io.github.proify.lyricon.lyric.style.RainbowTextColor
+import io.github.proify.lyricon.lyric.view.Highlight
 
 /** 整行彩虹配色；正文、未播放底色与高亮分别允许用户覆盖。 */
 internal object RainbowPalette {
@@ -35,3 +36,7 @@ internal object RainbowPalette {
         )
     }
 }
+
+internal fun RainbowTextColor.translationHighlight(
+    enabled: Boolean, plainBackground: IntArray, plainForeground: IntArray
+): Highlight = if (enabled) Highlight(background, highlight) else Highlight(plainBackground, plainForeground)

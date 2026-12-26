@@ -121,6 +121,12 @@ class SuperText(context: Context) : LyricPlayerView(context) {
                 foreground = resolveHighlightColor(textStyle),
             ),
             marquee = buildMarquee(textStyle),
+            translationHighlight = if (textStyle.enableRainbowTextColor) {
+                resolveRainbowColors(textStyle).translationHighlight(
+                    textStyle.isTranslationOnly || textStyle.enableRainbowColorForSecondary,
+                    resolveSecondaryFallbackColor(textStyle), currentStatusColor.color
+                )
+            } else null,
             translationAnimation = textStyle.translationAnimation,
             wordMotion = WordMotion(
                 enabled = textStyle.wordMotionEnabled,
@@ -169,6 +175,10 @@ class SuperText(context: Context) : LyricPlayerView(context) {
         val style = currentLyricStyle ?: return
         val textStyle = style.packageStyle.text
 
+        if (textStyle.enableRainbowTextColor || getStyle().translationHighlight != null) {
+            setStyle(buildViewStyle(style))
+            return
+        }
         val primary = resolvePrimaryColor(textStyle)
         // [updateColor] 会把副行颜色同步为主行颜色，因此副行配色独立时必须重新下发整套样式
         updateColor(

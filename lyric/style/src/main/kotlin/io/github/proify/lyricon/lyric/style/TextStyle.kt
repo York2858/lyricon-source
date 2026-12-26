@@ -147,7 +147,7 @@ data class TextStyle(
         const val ENABLE_EXTRACT_COVER_TEXT_GRADIENT: Boolean = false
         const val ENABLE_EXTRACT_COVER_COLOR_FOR_SECONDARY: Boolean = false
         const val ENABLE_RAINBOW_TEXT_COLOR: Boolean = false
-        const val ENABLE_RAINBOW_COLOR_FOR_SECONDARY: Boolean = false
+        const val ENABLE_RAINBOW_COLOR_FOR_SECONDARY: Boolean = true
 
         val LIGHT_MODE_RAINBOW_COLOR: RainbowTextColor? = null
         val DARK_MODE_RAINBOW_COLOR: RainbowTextColor? = null

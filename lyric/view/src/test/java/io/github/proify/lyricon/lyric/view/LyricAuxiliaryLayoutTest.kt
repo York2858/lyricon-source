@@ -1,5 +1,6 @@
 package io.github.proify.lyricon.lyric.view
 
+import io.github.proify.lyricon.lyric.view.line.lineOrigin
 import io.github.proify.lyricon.lyric.model.RichLyricLine
 import io.github.proify.lyricon.lyric.model.LyricWord
 import org.junit.Assert.*
@@ -9,6 +10,25 @@ class LyricAuxiliaryLayoutTest {
     private val source = RichLyricLine(begin = 1000, end = 5000, text = "原歌词", roma = "romaji",
         translation = "翻译", secondary = "伴唱")
     private fun assembler(layout: AuxiliaryLineLayout) = LyricLineAssembler().apply { this.layout = layout }
+
+    @Test fun duetTranslationsFollowTheSingerAcrossRowsAndAnimationModes() {
+        val renderer = assembler(AuxiliaryLineLayout.ROMA_THEN_TRANSLATION)
+        for (animated in listOf(false, true)) {
+            renderer.translationAnimation = animated
+            for (right in listOf(true, false)) {
+                val lyric = source.copy(isAlignedRight = right)
+                val rows = listOf(renderer.buildMain(lyric).line,
+                    renderer.buildSecondary(lyric.copy(roma = null)).line,
+                    renderer.buildTertiary(lyric).line)
+                for (row in rows) {
+                    assertEquals(right, row.isAlignedRight)
+                    assertEquals(if (right) 120f else 0f, lineOrigin(120f, row.isAlignedRight, false), 0f)
+                    assertEquals(if (right) 120f else 60f, lineOrigin(120f, row.isAlignedRight, true), 0f)
+                    assertEquals(0f, lineOrigin(-10f, row.isAlignedRight, true), 0f)
+                }
+            }
+        }
+    }
 
     @Test fun statusBarDefaultsToTranslationAndCanPreferRoma() {
         val default = assembler(AuxiliaryLineLayout.TRANSLATION_FIRST)

@@ -12,6 +12,7 @@ import android.graphics.Canvas
 import android.view.Gravity
 import android.view.View
 import io.github.proify.lyricon.lyric.model.LyricWord
+import io.github.proify.lyricon.lyric.view.line.lineOrigin
 import io.github.proify.lyricon.lyric.view.line.RubyAlignment
 import io.github.proify.lyricon.lyric.view.line.RubyColumn
 import io.github.proify.lyricon.lyric.view.line.RubyLayout
@@ -171,6 +172,9 @@ class RichLyricLineView(
         secondarySize = style.secondary.size
         val layoutChanged = assembler.layout != style.auxiliaryLayout
             || assembler.translationAnimation != style.translationAnimation
+        main.translationHighlight = style.translationHighlight
+        secondary.translationHighlight = style.translationHighlight
+        tertiary.translationHighlight = style.translationHighlight
         normalMotion = style.wordMotion
         assembler.translationAnimation = style.translationAnimation
         assembler.layout = style.auxiliaryLayout
@@ -283,11 +287,7 @@ class RichLyricLineView(
             if (start == end) return lineWidth / 2f
             return (textPaint.measureText(value, 0, start) + textPaint.measureText(value, 0, end)) / 2f
         }
-        fun LyricLineView.origin() = when {
-            isWordSync && model.isAlignedRight -> width - lineWidth
-            isCenterAligned -> (width - lineWidth) / 2f
-            else -> 0f
-        }
+        fun LyricLineView.origin() = lineOrigin(width - lineWidth, model.isAlignedRight, isCenterAligned)
         val target = main.origin() + main.contentCenter() - secondary.contentCenter()
         secondary.translationX = target.coerceIn(0f, (secondary.width - secondary.lineWidth).coerceAtLeast(0f)) -
             secondary.origin()

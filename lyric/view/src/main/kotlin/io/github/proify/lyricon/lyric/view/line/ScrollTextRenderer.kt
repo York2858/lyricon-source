@@ -125,9 +125,8 @@ internal class ScrollTextRenderer : LineRenderer {
         viewHeight: Int
     ) {
         val vw = viewWidth.toFloat()
-        val staticBase =
-            if (isCenterAligned && model.width <= vw) (vw - model.width) / 2f else 0f
-        val offset = state.scrollOffset + staticBase
+        val offset = if (model.width > vw) state.scrollOffset
+            else lineOrigin(vw - model.width, model.isAlignedRight, isCenterAligned)
 
         if (cachedViewHeight != viewHeight) {
             val fm = paint.fontMetrics

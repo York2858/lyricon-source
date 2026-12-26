@@ -243,9 +243,7 @@ internal class RubyPair(val layout: RubyLayout, val base: LyricLineView, val rea
         val room = width - layout.width
         return when {
             room < 0 -> (width / 2f - layout.cursor(base.rubyTime)).coerceIn(room, 0f)
-            base.model.isAlignedRight -> room
-            base.isCenterAligned -> room / 2f
-            else -> 0f
+            else -> lineOrigin(room, base.model.isAlignedRight, base.isCenterAligned)
         }
     }
 }

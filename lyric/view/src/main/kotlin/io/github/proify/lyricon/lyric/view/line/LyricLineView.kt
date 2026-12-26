@@ -297,6 +297,8 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
         if (isWordSync) syncRenderer.updateLayout(_model, lineState, measuredWidth, measuredHeight)
     }
 
+    internal var translationHighlight: Highlight? = null
+
     override fun updateColor(primary: IntArray, background: IntArray, highlight: IntArray) {
         primaryColors = primary
         backgroundColors = background
@@ -304,7 +306,8 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
 
         textStyle.configure(primary, background, highlight)
         textStyle.applyTo(textPaint, lineWidth)
-        syncRenderer.setColors(background, highlight)
+        val translation = if (_model.metadata?.getBoolean("translation") == true) translationHighlight else null
+        syncRenderer.setColors(translation?.background ?: background, translation?.foreground ?: highlight)
         invalidate()
     }
 
