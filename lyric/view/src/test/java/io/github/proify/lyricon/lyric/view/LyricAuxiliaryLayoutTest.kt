@@ -58,20 +58,40 @@ class LyricAuxiliaryLayoutTest {
         }
     }
 
-    @Test fun translationIsPlainTextInEitherRowEvenWithWordTiming() {
+    @Test fun translationUsesWordTimingOrLineDurationInEitherRow() {
         val renderer = assembler(AuxiliaryLineLayout.ROMA_THEN_TRANSLATION)
         val timed = source.copy(translation = null, translationWords = listOf(
             LyricWord(begin = 1200, end = 1500, text = "one "),
             LyricWord(begin = 1500, end = 1800, text = "two")))
+        val secondary = renderer.buildSecondary(timed.copy(roma = null)).line
+        assertTrue(secondary.words.isNullOrEmpty())
+        assertEquals("one two", secondary.text)
+        assertTrue(renderer.buildTertiary(timed).line.words.isNullOrEmpty())
+        renderer.translationAnimation = true
         listOf(renderer.buildSecondary(timed.copy(roma = null)).line,
             renderer.buildTertiary(timed).line).forEach {
             assertEquals("one two", it.text)
-            assertTrue(it.words.isNullOrEmpty())
+            assertSame(timed.translationWords, it.words)
             assertEquals(source.begin, it.begin)
             assertEquals(source.end, it.end)
         }
-        assertTrue(renderer.buildTertiary(source).line.words.isNullOrEmpty())
-        assertTrue(renderer.buildSecondary(source.copy(roma = null)).line.words.isNullOrEmpty())
+        listOf(renderer.buildTertiary(source).line,
+            renderer.buildSecondary(source.copy(roma = null)).line).forEach {
+            val word = it.words!!.single()
+            assertEquals(source.translation, word.text)
+            assertEquals(source.begin, word.begin)
+            assertEquals(source.end, word.end)
+        }
+    }
+
+    @Test fun translationOnlyRespectsSwitchWithoutChangingOriginalLyrics() {
+        val renderer = assembler(AuxiliaryLineLayout.TRANSLATION_FIRST)
+        val promoted = source.copy(metadata = io.github.proify.lyricon.lyric.model.lyricMetadataOf("translation" to "true"))
+        renderer.updateFlags(true, true, true, true)
+        assertTrue(renderer.buildMain(promoted).line.words.isNullOrEmpty())
+        assertFalse(renderer.buildMain(source).line.words.isNullOrEmpty())
+        renderer.translationAnimation = true
+        assertFalse(renderer.buildMain(promoted).line.words.isNullOrEmpty())
     }
 
     @Test fun realRomanizationTimingsArePreservedWhenAvailable() {

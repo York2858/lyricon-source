@@ -8,6 +8,7 @@ package io.github.proify.lyricon.xposed.systemui.lyric.processor
 
 import io.github.proify.lyricon.lyric.ai.core.AiConfigProvider
 import io.github.proify.lyricon.lyric.ai.core.AiConfigProviderImpl
+import io.github.proify.lyricon.lyric.model.LyricMetadata
 import io.github.proify.lyricon.lyric.model.LyricWord
 import io.github.proify.lyricon.lyric.model.Song
 import io.github.proify.lyricon.lyric.style.BasicStyle
@@ -109,6 +110,7 @@ object LyricDataProcessor {
         return song.copy(lyrics = song.lyrics?.map { line ->
             if (!line.translation.isNullOrBlank()) {
                 line.copy(
+                    metadata = LyricMetadata(line.metadata.orEmpty() + ("translation" to "true")),
                     text = line.translation,
                     words = line.translationWords,
                     translation = null,

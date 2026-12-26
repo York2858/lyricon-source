@@ -20,6 +20,7 @@ data class LyricViewStyle(
     val scaleMultiLine: Float = 1f,
     val animation: AnimParams = AnimParams(),
     val placeholder: TitleSlot = TitleSlot.NAME_ARTIST,
+    val translationAnimation: Boolean = false,
     val auxiliaryLayout: AuxiliaryLineLayout = AuxiliaryLineLayout.TRANSLATION_FIRST,
 )
 

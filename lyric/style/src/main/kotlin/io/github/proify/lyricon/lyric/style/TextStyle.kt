@@ -64,7 +64,8 @@ data class TextStyle(
     var isDisableTranslation: Boolean = false,
     var isTranslationOnly: Boolean = false,
 
-    var enableEnterAnim: Boolean = false
+    var enableEnterAnim: Boolean = false,
+    var translationAnimation: Boolean = false
 ) : Parcelable, AbstractStyle() {
 
     companion object {
@@ -83,6 +84,7 @@ data class TextStyle(
 
         const val KEY_TEXT_TRANSLATION_ONLY = "lyric_style_text_translation_only"
         const val KEY_TEXT_TRANSLATION_DISABLE = "lyric_style_text_translation_disable"
+        const val KEY_TRANSLATION_ANIMATION = "lyric_style_text_translation_animation"
         const val KEY_WORD_MOTION_ENABLED = "lyric_style_text_word_motion_enabled"
         const val KEY_WORD_MOTION_AMPLITUDE = "lyric_style_text_word_motion_amplitude"
         const val KEY_ENABLED_ENTER_ANIM = "lyric_style_text_enable_enter_anim"
@@ -274,6 +276,7 @@ data class TextStyle(
             "lyric_style_text_relative_progress_highlight",
             Defaults.RELATIVE_PROGRESS_HIGHLIGHT
         )
+        translationAnimation = preferences.getBoolean(KEY_TRANSLATION_ANIMATION, false)
         wordMotionEnabled = preferences.getBoolean(
             KEY_WORD_MOTION_ENABLED,
             Defaults.WORD_MOTION_ENABLED
@@ -364,6 +367,7 @@ data class TextStyle(
             "lyric_style_text_relative_progress_highlight",
             relativeProgressHighlight
         )
+        editor.putBoolean(KEY_TRANSLATION_ANIMATION, translationAnimation)
         editor.putBoolean(KEY_WORD_MOTION_ENABLED, wordMotionEnabled)
         editor.putFloat(KEY_WORD_MOTION_AMPLITUDE, wordMotionAmplitude)
         editor.putFloat(

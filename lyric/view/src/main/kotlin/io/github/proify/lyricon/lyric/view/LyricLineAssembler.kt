@@ -17,6 +17,7 @@ internal class LyricLineAssembler(
     private var enableRelativeHighlight: Boolean = false,
 ) {
     private val wordBuilder = RelativeWordBuilder()
+    var translationAnimation = false
     var layout: AuxiliaryLineLayout = AuxiliaryLineLayout.TRANSLATION_FIRST
 
     fun updateFlags(displayTranslation: Boolean, displayRoma: Boolean,
@@ -32,6 +33,15 @@ internal class LyricLineAssembler(
     fun buildMain(source: IRichLyricLine?): MainResult {
         if (source == null) return MainResult(LyricLine(), false)
 
+        if (source.metadata?.getBoolean("translation") == true) {
+            return MainResult(LyricLine(
+                begin = source.begin, end = source.end, duration = source.duration,
+                isAlignedRight = source.isAlignedRight, metadata = source.metadata,
+                text = source.text, words = if (translationAnimation) {
+                    wordBuilder.build(source, source.text, source.words)
+                } else null
+            ), false)
+        }
         val shouldGen = enableRelativeProgress && source.isTitleLine().not()
         val words = if (shouldGen) {
             wordBuilder.build(source, source.text, source.words)
@@ -90,14 +100,14 @@ internal class LyricLineAssembler(
                 )
 
         val auxiliary = line.metadata?.getBoolean("translation") == true || line.metadata?.getBoolean("roma") == true
-    // A plain secondary caption retains the existing scroll-only policy.
+        // A plain secondary caption retains the existing scroll-only policy.
         return SecondaryResult(line, alwaysShow, !auxiliary && generated && !enableRelativeHighlight)
     }
 
-    // Keep the row timing, but draw translations as plain text even for timed input.
     private fun LyricLine.setTranslation(source: IRichLyricLine) {
         text = source.translation?.takeIf { it.isNotBlank() }
             ?: source.translationWords?.joinToString("") { it.text.orEmpty() }
+        words = if (translationAnimation) wordBuilder.build(source, text, source.translationWords) else null
         metadata = lyricMetadataOf("translation" to "true")
     }
 

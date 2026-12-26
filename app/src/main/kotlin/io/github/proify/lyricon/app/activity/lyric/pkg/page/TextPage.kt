@@ -382,6 +382,19 @@ fun TextPage(
                     startAction = { IconActions(painterResource(R.drawable.ic_gradient)) },
                 )
 
+                var translationAnimation by rememberBooleanPreference(
+                    sharedPreferences = preferences,
+                    key = TextStyle.KEY_TRANSLATION_ANIMATION,
+                    defaultValue = false
+                )
+                SwitchPreference(
+                    checked = translationAnimation,
+                    onCheckedChange = { translationAnimation = it },
+                    title = stringResource(R.string.item_text_translation_animation),
+                    summary = stringResource(R.string.item_text_translation_animation_summary),
+                    startAction = { IconActions(painterResource(R.drawable.ic_gradient)) },
+                )
+
                 var isWordMotionEnabled by rememberBooleanPreference(
                     sharedPreferences = preferences,
                     key = TextStyle.KEY_WORD_MOTION_ENABLED,

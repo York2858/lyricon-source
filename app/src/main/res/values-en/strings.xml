@@ -104,6 +104,8 @@
     <string name="item_text_relative_progress_summary">If word timing is unavailable, treat the entire line as a single unit.</string>
     <string name="item_text_relative_progress_highlight">Relative-progress highlight</string>
     <string name="item_text_word_motion">Word motion</string>
+    <string name="item_text_translation_animation">Translation animation</string>
+    <string name="item_text_translation_animation_summary">Enable sweeping highlights, lift, zoom and glow for translations only.</string>
     <string name="item_text_word_motion_summary">CJK lyrics animate by character; Latin lyrics animate by word.</string>
     <string name="item_text_word_motion_amplitude">Animation strength</string>
     <string name="item_text_color_normal">Normal color</string>

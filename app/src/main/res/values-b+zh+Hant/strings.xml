@@ -99,6 +99,8 @@
     <string name="item_text_relative_progress_summary">歌詞缺少字詞時間軸時，將整行作為一個進度單元。</string>
     <string name="item_text_relative_progress_highlight">相對進度高亮</string>
     <string name="item_text_word_motion">字詞動畫</string>
+    <string name="item_text_translation_animation">翻譯逐字動畫</string>
+    <string name="item_text_translation_animation_summary">為譯文開啟掃光、上浮、放大和輝光，不影響原文和注音。</string>
     <string name="item_text_word_motion_summary">中日韓歌詞按字元動畫，英文等拉丁文字按單詞動畫。</string>
     <string name="item_text_word_motion_amplitude">動畫幅度</string>
     <string name="item_text_color_normal">正常顏色</string>

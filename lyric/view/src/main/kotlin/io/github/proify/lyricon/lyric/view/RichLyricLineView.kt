@@ -149,7 +149,7 @@ class RichLyricLineView(
         tertiary.requestScroll()
     }
 
-    private val translationAlpha = .3f
+    private var normalMotion = WordMotion()
     private var secondarySize = 0f
     private var columns: List<RubyColumn>? = null
 
@@ -160,12 +160,7 @@ class RichLyricLineView(
             bringChildToFront(if (reading) main else secondary)
             bringChildToFront(tertiary)
         }
-        secondary.alpha = when {
-            reading -> .78f
-            secondary.model.metadata?.getBoolean("translation") == true -> translationAlpha
-            else -> 1f
-        }
-        tertiary.alpha = translationAlpha
+        secondary.alpha = if (reading) .78f else 1f
         if (secondarySize > 0f) {
             val size = if (reading) main.textSize * .5f else secondarySize
             secondary.setTextSize(size)
@@ -175,6 +170,9 @@ class RichLyricLineView(
     fun setStyle(style: LyricViewStyle) {
         secondarySize = style.secondary.size
         val layoutChanged = assembler.layout != style.auxiliaryLayout
+            || assembler.translationAnimation != style.translationAnimation
+        normalMotion = style.wordMotion
+        assembler.translationAnimation = style.translationAnimation
         assembler.layout = style.auxiliaryLayout
         assembler.updateFlags(
             displayTranslation, displayRoma,
@@ -210,7 +208,7 @@ class RichLyricLineView(
             style.fadingEdge,
             style.wordMotion
         )
-        if (layoutChanged) refreshLines()
+        if (layoutChanged) refreshLines() else updateTranslationMotion()
         updateReadingLayout()
     }
 
@@ -320,6 +318,16 @@ class RichLyricLineView(
 
     private var oldLine: IRichLyricLine? = null
 
+    private fun updateTranslationMotion() {
+        val translationMotion = normalMotion.copy(enabled = assembler.translationAnimation)
+        fun applyMotion(row: LyricLineView) {
+            row.wordMotion = if (row.model.metadata?.getBoolean("translation") == true) translationMotion else normalMotion
+        }
+        applyMotion(main)
+        applyMotion(secondary)
+        applyMotion(tertiary)
+    }
+
     private fun refreshLines() {
         assembler.updateFlags(
             displayTranslation, displayRoma,
@@ -354,6 +362,7 @@ class RichLyricLineView(
         tertiary.visibleIfChanged = terResult.alwaysShow
         tertiary.setLyric(terResult.line)
         tertiary.isScrollOnly = false
+        updateTranslationMotion()
 
         if (requestMarquee) requestStartMarquee()
     }

@@ -121,6 +121,7 @@ class SuperText(context: Context) : LyricPlayerView(context) {
                 foreground = resolveHighlightColor(textStyle),
             ),
             marquee = buildMarquee(textStyle),
+            translationAnimation = textStyle.translationAnimation,
             wordMotion = WordMotion(
                 enabled = textStyle.wordMotionEnabled,
                 cjkLiftFactor = textStyle.wordMotionCjkLiftFactor,

@@ -310,12 +310,12 @@ class LyricAuxiliaryDisplayTest {
         assertEquals(.78f, line(view).secondary.alpha, .001f)
         view.updateDisplayTranslation(displayRoma = false)
         assertSame(line(view).main, line(view).getChildAt(0))
-        assertEquals(.3f, line(view).secondary.alpha, .001f)
+        assertEquals(1f, line(view).secondary.alpha, .001f)
         assertEquals("翻译", line(view).secondary.model.text)
         assertEquals(View.GONE, line(view).tertiary.visibility)
     }
 
-    @Test fun onlyReadingReservesLiftSpaceWhileTranslationStaysPlain() = instrumentation.runOnMainSync {
+    @Test fun translationAnimationCanChangeIndependentlyOfReading() = instrumentation.runOnMainSync {
         val view = RichLyricLineView(context)
         val motion = WordMotion(cjkLiftFactor = .15f, latinLiftFactor = .15f)
         val style = LyricViewStyle(auxiliaryLayout = AuxiliaryLineLayout.ROMA_THEN_TRANSLATION,
@@ -328,17 +328,23 @@ class LyricAuxiliaryDisplayTest {
         assertFalse(view.secondary.isScrollOnly)
         assertFalse(view.tertiary.isScrollOnly)
         assertTrue(view.tertiary.model.isPlainText)
-        assertEquals(.3f, view.tertiary.alpha, .001f)
+        assertEquals(1f, view.tertiary.alpha, .001f)
+        view.setStyle(style.copy(translationAnimation = true))
+        assertFalse(view.tertiary.model.isPlainText)
+        assertEquals(view.secondary.wordMotion, view.tertiary.wordMotion)
         assertEquals(view.secondary.textPaint.color, view.tertiary.textPaint.color)
         val width = View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY)
         val height = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         view.measure(width, height)
         val romaHeight = view.secondary.measuredHeight
         val translationHeight = view.tertiary.measuredHeight
-        view.setStyle(style.copy(wordMotion = motion.copy(enabled = false)))
+        view.setStyle(style.copy(wordMotion = motion.copy(enabled = false), translationAnimation = true))
         view.measure(width, height)
         assertTrue(romaHeight > view.secondary.measuredHeight)
         assertEquals(translationHeight, view.tertiary.measuredHeight)
+        view.setStyle(style)
+        assertTrue(view.tertiary.model.isPlainText)
+        assertTrue(view.secondary.wordMotion.enabled)
     }
 
     @Test fun fixedStatusBarKeepsBothFullRowsWhenHeightIsLimited() = instrumentation.runOnMainSync {

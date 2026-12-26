@@ -110,6 +110,8 @@
     <string name="item_text_relative_progress_summary">歌词缺少字词时间轴时，将整行作为一个进度单元。</string>
     <string name="item_text_relative_progress_highlight">相对进度高亮</string>
     <string name="item_text_word_motion">字词动画</string>
+    <string name="item_text_translation_animation">翻译逐字动画</string>
+    <string name="item_text_translation_animation_summary">为译文开启扫光、上浮、放大和辉光，不影响正文和注音。</string>
     <string name="item_text_word_motion_summary">中日韩歌词按字符动画，英文等拉丁文字按单词动画。</string>
     <string name="item_text_word_motion_amplitude">动画幅度</string>
     <string name="item_text_color_normal">正常颜色</string>
