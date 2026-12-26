@@ -9,6 +9,32 @@ import org.junit.Test
 import kotlin.math.ceil
 
 class VerticalTextSpaceTest {
+    @Test fun seekResumesAtTheFractionOfTheWordAndOnlyRunsTheRemainder() {
+        val sweep = ProgressAnimator()
+        sweep.alignWord(20f, 100f, 1000, 1800, 1200)
+        assertEquals(40f, sweep.currentWidth, .001f)
+        sweep.step(300_000_000)
+        assertEquals(70f, sweep.currentWidth, .001f)
+        sweep.step(300_000_000)
+        assertEquals(100f, sweep.currentWidth, .001f)
+        assertFalse(sweep.isAnimating)
+    }
+
+    @Test fun ordinaryWordStartsAtBaselineAndHoldsItsLift() {
+        val effect = WaveLiftEffect().apply { latinLiftFactor = .05f }
+        val unit = DrawUnit().apply { isCjk = false; beginMs = 500; endMs = 700 }
+        val param = EffectParam().apply { textSize = 40f; strength = 1f }
+        fun offset(time: Long): Float {
+            param.currentTimeMs = time
+            return UnitTransform().also { effect.apply(unit, param, it) }.dy
+        }
+        assertEquals(0f, offset(300), .001f)
+        assertEquals(0f, offset(500), .001f)
+        assertEquals(-1.369f, offset(1000), .01f)
+        assertEquals(-2f, offset(1500), .001f)
+        assertEquals(-2f, offset(2000), .001f)
+    }
+
     @Test fun fullSizeAnimatedGlyphsFitAboveAndBelowTheCenteredBaseline() {
         listOf(24f, 48f, 96f).forEach { size ->
             listOf(.05f, .2f, .5f).forEach { lift ->

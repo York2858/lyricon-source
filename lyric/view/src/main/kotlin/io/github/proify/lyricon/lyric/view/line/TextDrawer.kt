@@ -20,14 +20,12 @@ import io.github.proify.lyricon.lyric.view.line.effect.LyricEffectEngine
 import io.github.proify.lyricon.lyric.view.line.effect.UnitTransform
 import io.github.proify.lyricon.lyric.view.line.model.EmphasisGroup
 import io.github.proify.lyricon.lyric.view.line.model.LyricModel
-import kotlin.math.abs
-import kotlin.math.max
 
 internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
     private var cachedComposeShader: ComposeShader? = null
     private var lastComposeBase: Shader? = null
     private var lastComposeMask: Shader? = null
-    private var lastMaskTotalWidth = -1f
+    private val maskMatrix = android.graphics.Matrix()
     private var bgColors = intArrayOf(Color.GRAY)
     private var hlColors = intArrayOf(Color.WHITE)
 
@@ -47,7 +45,6 @@ internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
     private val bgRainbowCache = RainbowGradientCache()
     private val hlRainbowCache = RainbowGradientCache()
     private var cachedAlphaMaskShader: LinearGradient? = null
-    private var lastHighlightWidth = -1f
     private var cachedSolidShader: LinearGradient? = null
     private var lastSolidWidth = -1f
     private var lastSolidColor = 0
@@ -76,11 +73,9 @@ internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
         cachedComposeShader = null
         lastComposeBase = null
         lastComposeMask = null
-        lastMaskTotalWidth = -1f
         bgRainbowCache.clear()
         hlRainbowCache.clear()
         cachedAlphaMaskShader = null
-        lastHighlightWidth = -1f
         cachedSolidShader = null
         lastSolidWidth = -1f
     }
@@ -120,7 +115,11 @@ internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
                 // them at the untransformed start/end of the lyric's advance width.
                 val visibleLeft = -xOffset
                 val visibleRight = viewWidth - xOffset
-                val highlightRight = if (highlightWidth >= model.width) visibleRight else highlightWidth
+                val highlightRight = when {
+                    highlightWidth >= model.width -> visibleRight
+                    useGradient -> highlightWidth * (1f + (hlPaint.textSize * .35f).coerceAtLeast(1f) / model.width)
+                    else -> highlightWidth
+                }
 
                 if (scrollOnly) {
                     canvas.drawText(model.wordText, 0f, y, normPaint)
@@ -166,7 +165,7 @@ internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
                             } else {
                                 getOrCreateSolidGradientShader(model.width, hlPaint.color)
                             }
-                            val maskShader = getOrCreateAlphaMaskShader(model.width, highlightWidth)
+                            val maskShader = getOrCreateAlphaMaskShader(model.width, highlightWidth, hlPaint.textSize)
                             if (lastComposeBase !== baseShader || lastComposeMask !== maskShader) {
                                 cachedComposeShader = ComposeShader(baseShader, maskShader, PorterDuff.Mode.DST_IN)
                                 lastComposeBase = baseShader
@@ -420,22 +419,19 @@ internal class TextDrawer(private val effectEngine: LyricEffectEngine) {
         }
     }
 
-    private fun getOrCreateAlphaMaskShader(totalWidth: Float, highlightWidth: Float): Shader {
-        val edgePosition = max(highlightWidth / totalWidth, 0.9f).coerceIn(0f, 1f)
-        if (cachedAlphaMaskShader == null || lastMaskTotalWidth != totalWidth || abs(lastHighlightWidth - highlightWidth) > 0.1f) {
-            cachedAlphaMaskShader = LinearGradient(
-                0f, 0f, highlightWidth, 0f,
-                intArrayOf(Color.BLACK, Color.BLACK, Color.TRANSPARENT),
-                floatArrayOf(0f, edgePosition, 1f),
-                Shader.TileMode.CLAMP
-            )
-            lastHighlightWidth = highlightWidth
-            lastMaskTotalWidth = totalWidth
-        }
-        return cachedAlphaMaskShader!!
+    private fun getOrCreateAlphaMaskShader(totalWidth: Float, highlightWidth: Float, em: Float): Shader {
+        val mask = cachedAlphaMaskShader ?: LinearGradient(
+            0f, 0f, 1f, 0f, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP
+        ).also { cachedAlphaMaskShader = it }
+        val feather = (em * .35f).coerceAtLeast(1f)
+        // Let the trailing edge clear the final glyph when the line finishes.
+        val end = highlightWidth * (1f + feather / totalWidth)
+        maskMatrix.setScale(feather, 1f)
+        maskMatrix.postTranslate(end - feather, 0f)
+        mask.setLocalMatrix(maskMatrix)
+        return mask
     }
 
-    /** 纯色基底的渐变缓存：只依赖宽度与颜色，变化极少，无需每帧重建。 */
     private fun getOrCreateSolidGradientShader(width: Float, color: Int): Shader {
         if (cachedSolidShader == null || lastSolidWidth != width || lastSolidColor != color) {
             cachedSolidShader = LinearGradient(

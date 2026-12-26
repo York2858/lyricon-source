@@ -67,6 +67,13 @@ class LyricAuxiliaryLayoutTest {
         assertFalse(result.isScrollOnly)
     }
 
+    @Test fun disablingReadingAlsoHidesItsTimingCarrier() {
+        val renderer = assembler(AuxiliaryLineLayout.ROMA_THEN_TRANSLATION)
+        renderer.updateFlags(false, false, true, true)
+        val result = renderer.buildSecondary(source.copy(secondary = source.roma))
+        assertTrue(result.line.text.isNullOrEmpty())
+    }
+
     @Test fun unrelatedSecondaryTimingsAreNotAssignedToRomanization() {
         val source = source.copy(secondaryWords = listOf(LyricWord(begin = 2000, end = 2500, text = "伴唱")))
         val result = assembler(AuxiliaryLineLayout.ROMA_THEN_TRANSLATION).buildSecondary(source)

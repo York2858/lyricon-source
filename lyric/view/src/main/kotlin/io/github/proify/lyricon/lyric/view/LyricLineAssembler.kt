@@ -75,6 +75,7 @@ internal class LyricLineAssembler(
                     metadata = lyricMetadataOf("translation" to "true")
                     generated = words !== source.translationWords
                 }
+                !source.roma.isNullOrBlank() && source.roma?.trim() == source.secondary?.trim() -> Unit
                 !source.secondary.isNullOrBlank() || !source.secondaryWords.isNullOrEmpty() -> {
                     text = source.secondary
                     words = wordBuilder.build(source, source.secondary, source.secondaryWords)

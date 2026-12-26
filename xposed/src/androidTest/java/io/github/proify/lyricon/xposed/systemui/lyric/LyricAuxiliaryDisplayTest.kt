@@ -197,6 +197,7 @@ class LyricAuxiliaryDisplayTest {
         style.basicStyle.secondaryLineShowsRoma = true
         view.applyStyle(style)
         assertEquals("romaji", line(view).secondary.model.text)
+        assertSame(line(view).secondary, line(view).getChildAt(0))
         assertEquals(View.GONE, line(view).tertiary.visibility)
         style.basicStyle.secondaryLineShowsRoma = false
         view.applyStyle(style)
@@ -230,7 +231,11 @@ class LyricAuxiliaryDisplayTest {
         assertEquals(View.GONE, original.secondary.visibility)
         assertEquals(View.GONE, original.tertiary.visibility)
         val (view, _) = show(true)
+        assertSame(line(view).secondary, line(view).getChildAt(0))
+        assertEquals(.78f, line(view).secondary.alpha, .001f)
         view.updateDisplayTranslation(displayRoma = false)
+        assertSame(line(view).main, line(view).getChildAt(0))
+        assertEquals(1f, line(view).secondary.alpha, .001f)
         assertEquals("翻译", line(view).secondary.model.text)
         assertEquals(View.GONE, line(view).tertiary.visibility)
     }

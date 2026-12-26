@@ -39,7 +39,7 @@ internal class EmphasizeGlowEffect : LyricUnitEffect {
 
         // 动画未开始时保持第一帧（源项目 fill:both）；完成后停在最终帧（x = 1）。
         val x = when {
-            elapsed <= 0L -> FIRST_FRAME_X
+            elapsed <= 0L -> 0f
             elapsed >= du -> 1f
             else -> elapsed.toFloat() / du
         }
@@ -67,12 +67,6 @@ internal class EmphasizeGlowEffect : LyricUnitEffect {
     }
 
     private companion object {
-        /** 动画帧数（源项目 ANIMATION_FRAME_QUANTITY = 32）。 */
-        const val ANIMATION_FRAME_QUANTITY = 32
-
-        /** 未开始时的第一帧 x（fill:both 期间保持）。 */
-        const val FIRST_FRAME_X = 1f / ANIMATION_FRAME_QUANTITY
-
         const val SCALE_FACTOR = 0.1f
         const val SPREAD_FACTOR = 0.03f
         const val LIFT_FACTOR = 0.025f

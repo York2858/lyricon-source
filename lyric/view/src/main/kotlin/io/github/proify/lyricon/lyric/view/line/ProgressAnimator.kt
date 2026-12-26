@@ -26,6 +26,17 @@ internal class ProgressAnimator {
         isAnimating = false
     }
 
+    fun alignWord(start: Float, end: Float, beginMs: Long, endMs: Long, position: Long) {
+        val remaining = endMs - position
+        if (remaining <= 0 || endMs <= beginMs) {
+            jumpTo(end)
+            return
+        }
+        val fraction = ((position - beginMs).toFloat() / (endMs - beginMs)).coerceIn(0f, 1f)
+        jumpTo(start + (end - start) * fraction)
+        animateTo(end, remaining)
+    }
+
     fun animateTo(target: Float, durationMs: Long) {
         startWidth = currentWidth
         targetWidth = target

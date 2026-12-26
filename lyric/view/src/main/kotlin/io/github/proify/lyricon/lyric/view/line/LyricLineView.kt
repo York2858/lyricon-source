@@ -150,7 +150,7 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
             activeRenderer.step(deltaNanos, _model, lineState, measuredWidth)
         },
         requestInvalidate = { postInvalidateOnAnimation() },
-        shouldRun = { isAttachedToWindow && isShown && windowVisibility == VISIBLE && animationsEnabled },
+        shouldRun = { isAttachedToWindow && isShown && windowVisibility == VISIBLE && animationsEnabled && !playbackPaused },
         needsFrame = { activeRenderer.needsFrame },
     )
 
@@ -272,6 +272,10 @@ open class LyricLineView(context: Context, attrs: AttributeSet? = null) :
     fun updatePosition(posMs: Long) {
         if (isWordSync) {
             if (syncRenderer.isScrollOnly && !isOverflow) return
+            if (playbackPaused) {
+                seekTo(posMs)
+                return
+            }
             activeRenderer.update(_model, lineState, posMs, measuredWidth, measuredHeight)
             animator.startIfNeeded()
         } else {

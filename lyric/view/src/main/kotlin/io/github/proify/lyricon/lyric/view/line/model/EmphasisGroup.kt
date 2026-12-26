@@ -83,12 +83,15 @@ internal fun List<WordModel>.assignEmphasisGroups(lineBegin: Long) {
         val group = ArrayList<WordModel>(4)
         group += first
         if (!first.isCjk) {
+            var groupEndMs = first.end
             var j = i + 1
             while (j < size) {
                 val next = this[j]
                 if (next.text.isBlank() || next.isCjk) break
                 // 空白是组边界：前词尾随空白或后词前导空白时断开（源项目按空白拆分词）。
                 if (group[group.size - 1].text.last().isWhitespace() || next.text.first().isWhitespace()) break
+                if (next.begin - groupEndMs > 100L || next.end <= next.begin || first.end <= first.begin) break
+                groupEndMs = maxOf(groupEndMs, next.end)
                 group += next
                 j++
             }

@@ -104,11 +104,14 @@ object LyricViewController : ActivePlayerListener,
      */
     fun initialize() = Unit
 
+    private var rewindSince: Long? = null
+
     /**
      * 当歌曲发生切换时回调。
      * @param song 新歌曲对象，若停止播放则为 null
      */
     override fun onSongChanged(song: Song?) {
+        rewindSince = null
         YLog.info(TAG, "onSongChanged: ${song?.name}, translatedLines=${song?.lyrics?.count { !it.translation.isNullOrBlank() } ?: 0}")
         val sameTrack = currentSong.isSameTrackAs(song)
         if (!sameTrack) {
@@ -197,6 +200,7 @@ object LyricViewController : ActivePlayerListener,
         if (this.isPlaying == isPlaying) return
         YLog.info(TAG, "onPlaybackStateChanged: $isPlaying")
 
+        rewindSince = null
         this.isPlaying = isPlaying
         updateAllControllers { lyricView.setPlaying(isPlaying) }
         updateFloatingLyric { it.setPlaying(isPlaying) }
@@ -208,6 +212,23 @@ object LyricViewController : ActivePlayerListener,
      * @param position 当前逻辑时间戳
      */
     override fun onPositionChanged(position: Long) {
+        // A transient unavailable position must not restart both displays.
+        if (isPlaying && position < currentLogicPosition - 120L) {
+            if (position <= 0L) {
+                rewindSince = null
+                return
+            }
+            val now = android.os.SystemClock.elapsedRealtime()
+            val since = rewindSince ?: now.also { rewindSince = it }
+            if (now - since < 150L) return
+            onSeekTo(position)
+            return
+        }
+        rewindSince = null
+        if (!isPlaying || position < currentLogicPosition) {
+            if (!isPlaying) onSeekTo(position)
+            return
+        }
         this.currentLogicPosition = position
         StatusBarViewManager.forEach { it.lyricView.setPosition(position) }
         updateFloatingLyric { it.setPosition(position) }
@@ -218,6 +239,7 @@ object LyricViewController : ActivePlayerListener,
      * @param position 目标时间戳
      */
     override fun onSeekTo(position: Long) {
+        rewindSince = null
         this.currentLogicPosition = position
         updateAllControllers { lyricView.seekTo(position) }
         updateFloatingLyric { it.seekTo(position) }

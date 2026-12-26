@@ -35,9 +35,7 @@ internal object ViewVisibilityPolicy {
 
         // Phase 1: size assignment
         v0.main.setTextSize(if (isTransition) sSize else pSize)
-        v0.secondary.setTextSize(sSize)
         v1?.main?.setTextSize(if (isTransition) pSize else sSize)
-        v1?.secondary?.setTextSize(sSize)
 
         // Phase 2+3: candidate flags + slot enforcement (max 2 visible LyricLineView)
         val wantV0sec = !isTransition && (v0.alwaysShowSecondary || (v0HasSec && v0.secondary.isStarted))
@@ -97,7 +95,6 @@ internal object ViewVisibilityPolicy {
             val hasSecondary = active && view.secondary.model.let { it.text.isNotBlank() || it.words.isNotEmpty() }
             val hasTertiary = active && view.tertiary.model.let { it.text.isNotBlank() || it.words.isNotEmpty() }
             view.main.setTextSize(style.primary.size)
-            view.secondary.setTextSize(style.secondary.size)
             view.tertiary.setTextSize(style.secondary.size)
             view.main.visibilityIfChanged = if (active) View.VISIBLE else View.GONE
             view.secondary.visibilityIfChanged = if (hasSecondary) View.VISIBLE else View.GONE

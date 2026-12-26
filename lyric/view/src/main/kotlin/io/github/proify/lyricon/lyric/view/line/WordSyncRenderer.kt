@@ -15,7 +15,6 @@ import android.text.TextPaint
 import io.github.proify.lyricon.lyric.view.LyricPlayListener
 import io.github.proify.lyricon.lyric.view.line.WordSyncRenderer.Companion.MAX_SILENT_EXTRAPOLATION_MS
 import io.github.proify.lyricon.lyric.view.line.model.LyricModel
-import io.github.proify.lyricon.lyric.view.line.model.WordModel
 
 internal class WordSyncRenderer(private val view: LyricLineView) : LineRenderer {
 
@@ -125,8 +124,9 @@ internal class WordSyncRenderer(private val view: LyricLineView) : LineRenderer 
         viewWidth: Int,
         viewHeight: Int
     ) {
-        val target = targetWidth(posMs, model)
-        progressAnimator.jumpTo(target)
+        state.reset()
+        progressAnimator.reset()
+        alignSweep(model, posMs)
         playbackClockMs = posMs
         playbackClockRemainderNanos = 0L
         silentExtrapolationMs = 0L
@@ -149,13 +149,13 @@ internal class WordSyncRenderer(private val view: LyricLineView) : LineRenderer 
         }
 
         val word = model.wordTimingNavigator.first(posMs)
-        val target = targetWidth(posMs, model, word)
-
-        if (word != null && progressAnimator.currentWidth == 0f) {
-            word.previous?.let { progressAnimator.jumpTo(it.endPosition) }
-        }
-        if (target != progressAnimator.targetWidth) {
-            progressAnimator.animateTo(target, word?.duration ?: 0)
+        val enteringGap = word == null && (progressAnimator.isAnimating || positionReachedEnd(model, posMs))
+        if (enteringGap || (word != null && word.endPosition != progressAnimator.targetWidth) ||
+            lastPosition == Long.MIN_VALUE || posMs - playbackClockMs > 120L) {
+            alignSweep(model, posMs)
+            updateScrollState(model, state, viewWidth)
+            notifyProgress(model)
+            view.invalidate()
         }
         lastPosition = posMs
         playbackClockMs = posMs
@@ -231,13 +231,18 @@ internal class WordSyncRenderer(private val view: LyricLineView) : LineRenderer 
         }
     }
 
-    private fun targetWidth(posMs: Long, model: LyricModel, word: WordModel? = null): Float {
-        val w = word ?: model.wordTimingNavigator.first(posMs)
-        return when {
-            w != null -> w.endPosition
-            posMs >= model.end -> model.width
-            posMs <= model.begin -> 0f
-            else -> progressAnimator.currentWidth
+    private fun positionReachedEnd(model: LyricModel, position: Long) =
+        position >= model.end && !progressAnimator.hasFinished
+
+    // Reconstruct the cursor from the timeline, including seeks into a silent gap.
+    private fun alignSweep(model: LyricModel, position: Long) {
+        val word = model.wordTimingNavigator.first(position)
+        when {
+            position >= model.end -> progressAnimator.jumpTo(model.width)
+            word == null -> progressAnimator.jumpTo(
+                model.wordTimingNavigator.findPreviousEntry(position)?.endPosition ?: 0f
+            )
+            else -> progressAnimator.alignWord(word.startPosition, word.endPosition, word.begin, word.end, position)
         }
     }
 

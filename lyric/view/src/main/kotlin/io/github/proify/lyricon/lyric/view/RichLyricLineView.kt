@@ -35,6 +35,7 @@ class RichLyricLineView(
         main.isCenterAligned = center
         secondary.isCenterAligned = center
         tertiary.isCenterAligned = center
+        requestLayout()
     }
 
     var alwaysShowSecondary = false
@@ -141,7 +142,25 @@ class RichLyricLineView(
         tertiary.requestScroll()
     }
 
+    private var secondarySize = 0f
+
+    private fun updateReadingLayout() {
+        val reading = secondary.model.metadata?.getBoolean("roma") == true
+        val first = if (reading) secondary else main
+        if (getChildAt(0) !== first) {
+            bringChildToFront(if (reading) main else secondary)
+            bringChildToFront(tertiary)
+        }
+        secondary.alpha = if (reading) .78f else 1f
+        if (secondarySize > 0f) {
+            val sp = resources.displayMetrics.scaledDensity
+            val size = if (reading) (secondarySize * .9f).coerceIn(8f * sp, 44f * sp) else secondarySize
+            secondary.setTextSize(size)
+        }
+    }
+
     fun setStyle(style: LyricViewStyle) {
+        secondarySize = style.secondary.size
         val layoutChanged = assembler.layout != style.auxiliaryLayout
         assembler.layout = style.auxiliaryLayout
         assembler.updateFlags(
@@ -179,6 +198,7 @@ class RichLyricLineView(
             style.wordMotion
         )
         if (layoutChanged) refreshLines()
+        updateReadingLayout()
     }
 
     override fun updateColor(primary: IntArray, background: IntArray, highlight: IntArray) {
@@ -216,6 +236,32 @@ class RichLyricLineView(
         fittedRenderScale = LyricHeightFit.scale(contentHeight, height, renderScale)
         if (fittedRenderScale != renderScale) measureContent(fittedRenderScale)
         setMeasuredDimension(width, height)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        secondary.translationX = 0f
+        if (secondary.model.metadata?.getBoolean("roma") != true || main.isOverflow || secondary.isOverflow) return
+        // Anchor the reading to the spoken text, excluding surrounding quotes and symbols.
+        fun LyricLineView.contentCenter(): Float {
+            val value = if (isWordSync) model.wordText else model.text
+            var start = 0
+            var end = value.length
+            fun spoken(cp: Int) = Character.isLetterOrDigit(cp) ||
+                Character.getType(cp).toByte() in Character.NON_SPACING_MARK..Character.COMBINING_SPACING_MARK
+            while (start < end && !spoken(value.codePointAt(start))) start += Character.charCount(value.codePointAt(start))
+            while (end > start && !spoken(value.codePointBefore(end))) end -= Character.charCount(value.codePointBefore(end))
+            if (start == end) return lineWidth / 2f
+            return (textPaint.measureText(value, 0, start) + textPaint.measureText(value, 0, end)) / 2f
+        }
+        fun LyricLineView.origin() = when {
+            isWordSync && model.isAlignedRight -> width - lineWidth
+            isCenterAligned -> (width - lineWidth) / 2f
+            else -> 0f
+        }
+        val target = main.origin() + main.contentCenter() - secondary.contentCenter()
+        secondary.translationX = target.coerceIn(0f, (secondary.width - secondary.lineWidth).coerceAtLeast(0f)) -
+            secondary.origin()
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -259,6 +305,7 @@ class RichLyricLineView(
         alwaysShowSecondary = secResult.alwaysShow
         secondary.visibleIfChanged = secResult.alwaysShow
         secondary.setLyric(secResult.line)
+        updateReadingLayout()
         secondary.isScrollOnly = secResult.isScrollOnly
 
         val terResult = assembler.buildTertiary(line)

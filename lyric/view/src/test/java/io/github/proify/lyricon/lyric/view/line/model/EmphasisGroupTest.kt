@@ -16,6 +16,11 @@ import org.junit.Test
  * 强调辉光组预计算规则验证（移植自 applemusic-like-lyrics 的 emphasize 参数体系）。
  */
 class EmphasisGroupTest {
+    @Test fun silentPauseDoesNotTurnShortSyllablesIntoOneSustain() {
+        val words = listOf(word("he", 0, 400), word("llo", 1100, 1450)).compute(0)
+        assertTrue(words.all { it.emphasisGroup == null })
+    }
+
 
     private fun word(text: String, begin: Long, end: Long) = WordModel(
         begin = begin,

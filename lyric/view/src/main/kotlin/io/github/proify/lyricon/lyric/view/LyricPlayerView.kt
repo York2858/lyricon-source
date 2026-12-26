@@ -332,6 +332,11 @@ open class LyricPlayerView(
     private fun updatePosition(position: Long, seekTo: Boolean = false) {
         if (isTextMode) return
 
+        if (seekTo || playbackPaused) {
+            YoYoAnimation.cancelAnimation(this)
+            forEach { (it as? RichLyricLineView)?.endAnimationTransition() }
+            refreshingSong = true
+        }
         tempMatches.clear()
         timingNavigator.forEachAtOrPrevious(position) { tempMatches.add(it) }
         val matches = tempMatches
@@ -364,7 +369,7 @@ open class LyricPlayerView(
             if (recycle != null) {
                 val speed = AnimSpeed.fromPref(style.animation.speed)
                 val preset by lazy { YoYoPresets.getById(style.animation.presetId, speed) }
-                if (!refreshingSong && style.animation.enabled && preset != null) {
+                if (animationsEnabled && !refreshingSong && style.animation.enabled && preset != null) {
                     activeLines[0] = newLine
                     recycle.beginAnimationTransition()
                     recycle.line = newLine
