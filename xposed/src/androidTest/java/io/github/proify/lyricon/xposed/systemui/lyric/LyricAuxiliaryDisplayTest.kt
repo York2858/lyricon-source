@@ -310,12 +310,12 @@ class LyricAuxiliaryDisplayTest {
         assertEquals(.78f, line(view).secondary.alpha, .001f)
         view.updateDisplayTranslation(displayRoma = false)
         assertSame(line(view).main, line(view).getChildAt(0))
-        assertEquals(1f, line(view).secondary.alpha, .001f)
+        assertEquals(.3f, line(view).secondary.alpha, .001f)
         assertEquals("翻译", line(view).secondary.model.text)
         assertEquals(View.GONE, line(view).tertiary.visibility)
     }
 
-    @Test fun bothAuxiliaryRowsShareColorsAndReserveSpaceForLift() = instrumentation.runOnMainSync {
+    @Test fun onlyReadingReservesLiftSpaceWhileTranslationStaysPlain() = instrumentation.runOnMainSync {
         val view = RichLyricLineView(context)
         val motion = WordMotion(cjkLiftFactor = .15f, latinLiftFactor = .15f)
         val style = LyricViewStyle(auxiliaryLayout = AuxiliaryLineLayout.ROMA_THEN_TRANSLATION,
@@ -327,7 +327,8 @@ class LyricAuxiliaryDisplayTest {
         view.tertiary.visibility = View.VISIBLE
         assertFalse(view.secondary.isScrollOnly)
         assertFalse(view.tertiary.isScrollOnly)
-        assertEquals(view.secondary.wordMotion, view.tertiary.wordMotion)
+        assertTrue(view.tertiary.model.isPlainText)
+        assertEquals(.3f, view.tertiary.alpha, .001f)
         assertEquals(view.secondary.textPaint.color, view.tertiary.textPaint.color)
         val width = View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY)
         val height = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -337,7 +338,7 @@ class LyricAuxiliaryDisplayTest {
         view.setStyle(style.copy(wordMotion = motion.copy(enabled = false)))
         view.measure(width, height)
         assertTrue(romaHeight > view.secondary.measuredHeight)
-        assertTrue(translationHeight > view.tertiary.measuredHeight)
+        assertEquals(translationHeight, view.tertiary.measuredHeight)
     }
 
     @Test fun fixedStatusBarKeepsBothFullRowsWhenHeightIsLimited() = instrumentation.runOnMainSync {

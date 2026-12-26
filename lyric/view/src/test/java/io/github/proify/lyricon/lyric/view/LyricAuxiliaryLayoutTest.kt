@@ -49,13 +49,29 @@ class LyricAuxiliaryLayoutTest {
         assertNull(assembler.buildTertiary(source).line.text)
     }
 
-    @Test fun romaAndTranslationBothUseTheHighlightAndMotionRenderer() {
+    @Test fun auxiliaryLinesDoNotForceScrollOnlyMode() {
         AuxiliaryLineLayout.entries.forEach { layout ->
             val assembler = assembler(layout)
             assertFalse(assembler.buildSecondary(source).isScrollOnly)
             assertFalse(assembler.buildSecondary(source.copy(roma = null)).isScrollOnly)
             assertFalse(assembler.buildSecondary(source.copy(translation = null)).isScrollOnly)
         }
+    }
+
+    @Test fun translationIsPlainTextInEitherRowEvenWithWordTiming() {
+        val renderer = assembler(AuxiliaryLineLayout.ROMA_THEN_TRANSLATION)
+        val timed = source.copy(translation = null, translationWords = listOf(
+            LyricWord(begin = 1200, end = 1500, text = "one "),
+            LyricWord(begin = 1500, end = 1800, text = "two")))
+        listOf(renderer.buildSecondary(timed.copy(roma = null)).line,
+            renderer.buildTertiary(timed).line).forEach {
+            assertEquals("one two", it.text)
+            assertTrue(it.words.isNullOrEmpty())
+            assertEquals(source.begin, it.begin)
+            assertEquals(source.end, it.end)
+        }
+        assertTrue(renderer.buildTertiary(source).line.words.isNullOrEmpty())
+        assertTrue(renderer.buildSecondary(source.copy(roma = null)).line.words.isNullOrEmpty())
     }
 
     @Test fun realRomanizationTimingsArePreservedWhenAvailable() {

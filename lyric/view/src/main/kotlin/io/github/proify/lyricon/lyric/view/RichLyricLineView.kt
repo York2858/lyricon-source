@@ -149,6 +149,7 @@ class RichLyricLineView(
         tertiary.requestScroll()
     }
 
+    private val translationAlpha = .3f
     private var secondarySize = 0f
     private var columns: List<RubyColumn>? = null
 
@@ -159,7 +160,12 @@ class RichLyricLineView(
             bringChildToFront(if (reading) main else secondary)
             bringChildToFront(tertiary)
         }
-        secondary.alpha = if (reading) .78f else 1f
+        secondary.alpha = when {
+            reading -> .78f
+            secondary.model.metadata?.getBoolean("translation") == true -> translationAlpha
+            else -> 1f
+        }
+        tertiary.alpha = translationAlpha
         if (secondarySize > 0f) {
             val size = if (reading) main.textSize * .5f else secondarySize
             secondary.setTextSize(size)

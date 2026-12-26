@@ -70,10 +70,7 @@ internal class LyricLineAssembler(
                     generated = true
                 }
                 hasTranslation -> {
-                    text = source.translation
-                    words = wordBuilder.build(source, source.translation, source.translationWords)
-                    metadata = lyricMetadataOf("translation" to "true")
-                    generated = words !== source.translationWords
+                    setTranslation(source)
                 }
                 !source.roma.isNullOrBlank() && source.roma?.trim() == source.secondary?.trim() -> Unit
                 !source.secondary.isNullOrBlank() || !source.secondaryWords.isNullOrEmpty() -> {
@@ -93,9 +90,15 @@ internal class LyricLineAssembler(
                 )
 
         val auxiliary = line.metadata?.getBoolean("translation") == true || line.metadata?.getBoolean("roma") == true
-        // Both auxiliary roles share the translation color/highlight/motion renderer.
-        // A plain secondary caption retains the existing scroll-only policy.
+    // A plain secondary caption retains the existing scroll-only policy.
         return SecondaryResult(line, alwaysShow, !auxiliary && generated && !enableRelativeHighlight)
+    }
+
+    // Keep the row timing, but draw translations as plain text even for timed input.
+    private fun LyricLine.setTranslation(source: IRichLyricLine) {
+        text = source.translation?.takeIf { it.isNotBlank() }
+            ?: source.translationWords?.joinToString("") { it.text.orEmpty() }
+        metadata = lyricMetadataOf("translation" to "true")
     }
 
     data class TertiaryResult(val line: LyricLine, val alwaysShow: Boolean)
@@ -120,9 +123,7 @@ internal class LyricLineAssembler(
             end = source.end
             duration = source.duration
             isAlignedRight = source.isAlignedRight
-            text = source.translation
-            words = wordBuilder.build(source, source.translation, source.translationWords)
-            metadata = lyricMetadataOf("translation" to "true")
+            setTranslation(source)
         }
         return TertiaryResult(line, true)
     }
