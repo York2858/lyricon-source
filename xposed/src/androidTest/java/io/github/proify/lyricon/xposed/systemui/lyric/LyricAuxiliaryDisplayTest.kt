@@ -36,6 +36,39 @@ class LyricAuxiliaryDisplayTest {
     private val source = RichLyricLine(begin = 0, end = 8000, text = "原歌词", roma = "romaji", translation = "翻译")
     private fun line(view: SuperText) = view.getChildAt(0) as RichLyricLineView
 
+    @Test fun floatingTranslationIgnoresLegacyFalseButHonorsExplicitOptOut() = instrumentation.runOnMainSync {
+        val prefs = context.getSharedPreferences("floating_rainbow_test", android.content.Context.MODE_PRIVATE)
+        try {
+            prefs.edit().clear().putBoolean("lyric_style_text_enable_rainbow_color", true)
+                .putBoolean("lyric_style_text_enable_rainbow_color_secondary", false).commit()
+            val style = LyricStyle()
+            style.packageStyle.loadFloating(prefs)
+            assertTrue(style.packageStyle.text.enableRainbowColorForSecondary)
+            val view = SuperText(context).apply { isFloatingLyric = true }
+            for (lyric in listOf(source, source.copy(roma = null))) {
+                view.applyStyle(style)
+                view.song = Song(lyrics = listOf(lyric))
+                view.seekTo(500)
+                val row = line(view)
+                val translation = if (lyric.roma == null) row.secondary else row.tertiary
+                assertEquals(lyric.translation, translation.model.text)
+                assertNotNull(translation.textPaint.shader)
+                prefs.edit().putBoolean(TextStyle.KEY_FLOATING_SECONDARY_RAINBOW, false).commit()
+                style.packageStyle.loadFloating(prefs)
+                view.applyStyle(style)
+                assertNull(translation.textPaint.shader)
+                prefs.edit().putBoolean(TextStyle.KEY_FLOATING_SECONDARY_RAINBOW, true).commit()
+                style.packageStyle.loadFloating(prefs)
+                view.applyStyle(style)
+                assertNotNull(translation.textPaint.shader)
+            }
+            style.packageStyle.load(prefs)
+            assertFalse(style.packageStyle.text.enableRainbowColorForSecondary)
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
     @Test fun hiddenLyricsWaitForTheFirstLineAndResumeAtTheLatestPosition() {
         ActivityScenario.launch(MediaPanelTestActivity::class.java).use { scenario ->
             lateinit var lyric: StatusBarLyric

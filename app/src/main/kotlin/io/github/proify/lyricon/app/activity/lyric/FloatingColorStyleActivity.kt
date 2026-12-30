@@ -140,7 +140,8 @@ class FloatingColorStyleActivity : AbstractLyricActivity() {
                     when (page) {
                         0 -> TextPage(
                             scrollBehavior = scrollBehavior,
-                            preferences = preferences
+                            preferences = preferences,
+                            floating = true
                         )
                         1 -> LogoPage(scrollBehavior, preferences)
                         2 -> AnimPage(scrollBehavior, preferences)

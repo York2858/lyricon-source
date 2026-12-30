@@ -47,7 +47,8 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 @Composable
 fun TextPage(
     scrollBehavior: ScrollBehavior,
-    preferences: SharedPreferences
+    preferences: SharedPreferences,
+    floating: Boolean = false
 ) {
     LazyColumn(
         modifier = Modifier
@@ -231,7 +232,8 @@ fun TextPage(
                 // 副行独立跟随彩虹渐变（状态栏与悬浮窗均可用）
                 var isRainbowColorForSecondary by rememberBooleanPreference(
                     sharedPreferences = preferences,
-                    key = "lyric_style_text_enable_rainbow_color_secondary",
+                    key = if (floating) TextStyle.KEY_FLOATING_SECONDARY_RAINBOW
+                        else "lyric_style_text_enable_rainbow_color_secondary",
                     defaultValue = TextStyle.Defaults.ENABLE_RAINBOW_COLOR_FOR_SECONDARY
                 )
                 var isRainbowColorEnabled by rememberBooleanPreference(
@@ -246,7 +248,7 @@ fun TextPage(
                     onCheckedChange = {
                         isRainbowColorEnabled = it
                         if (it) {
-                            isRainbowColorForSecondary = true
+                            if (!floating) isRainbowColorForSecondary = true
                             preferences.editCommit {
                                 putBoolean("lyric_style_text_enable_custom_color", false)
                                 putBoolean("lyric_style_text_extract_cover_color", false)

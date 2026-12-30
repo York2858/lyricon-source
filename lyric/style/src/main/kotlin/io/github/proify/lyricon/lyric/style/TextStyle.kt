@@ -84,6 +84,7 @@ data class TextStyle(
 
         const val KEY_TEXT_TRANSLATION_ONLY = "lyric_style_text_translation_only"
         const val KEY_TEXT_TRANSLATION_DISABLE = "lyric_style_text_translation_disable"
+        const val KEY_FLOATING_SECONDARY_RAINBOW = "lyric_style_text_floating_secondary_rainbow"
         const val KEY_TRANSLATION_ANIMATION = "lyric_style_text_translation_animation"
         const val KEY_WORD_MOTION_ENABLED = "lyric_style_text_word_motion_enabled"
         const val KEY_WORD_MOTION_AMPLITUDE = "lyric_style_text_word_motion_amplitude"

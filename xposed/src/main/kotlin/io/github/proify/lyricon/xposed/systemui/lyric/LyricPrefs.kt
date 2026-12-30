@@ -218,12 +218,12 @@ object LyricPrefs {
 
     /** 悬浮窗包样式，访问时自动检测变更并重新加载 */
     val floatingPackageStyle: PackageStyle = PackageStyle().apply {
-        load(floatingPackageStylePrefs)
+        loadFloating(floatingPackageStylePrefs)
     }
         get() = synchronized(styleLock) {
             if (floatingPackageStyleDirty || floatingPackageStylePrefs.hasChanged()) {
                 floatingPackageStylePrefs.reload()
-                field.load(floatingPackageStylePrefs)
+                field.loadFloating(floatingPackageStylePrefs)
                 floatingPackageStyleDirty = false
             }
             field
